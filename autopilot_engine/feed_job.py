@@ -8,6 +8,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -21,6 +23,21 @@ from .gemini_client import GeminiAutopilotClient
 
 def _tell(report: dict[str, Any]) -> None:
     print(json.dumps(report, ensure_ascii=False, indent=2))
+
+
+def _key_state(config: AutopilotConfig) -> str:
+    """Whether Gemini accepts the key. Looks the model up, which costs no quota."""
+    req = urllib.request.Request(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{config.gemini_model}",
+        headers={"x-goog-api-key": config.gemini_api_key},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20):
+            return "accepted"
+    except urllib.error.HTTPError as exc:
+        return f"refused with HTTP {exc.code}"
+    except OSError:
+        return "Gemini did not answer"
 
 
 def update_feed(out: Path) -> int:
@@ -40,6 +57,15 @@ def daily_paper(out: Path, force: bool = False) -> int:
     except (RuntimeError, ValueError, OSError) as exc:
         report = {"ok": False, "error": str(exc)}
     _tell(report)
+    # Joins the report of update_feed. That file is public, so the key is kept out.
+    public = {k: report[k] for k in ("ok", "date", "skipped", "error") if k in report}
+    if config.gemini_api_key:
+        public["key"] = _key_state(config)
+        if "error" in public:
+            public["error"] = public["error"].replace(config.gemini_api_key, "***")[:400]
+    path = out / "report.json"
+    whole = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    path.write_text(json.dumps(whole | {"paper": public}, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0 if report["ok"] else 1
 
 
