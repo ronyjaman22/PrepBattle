@@ -1,0 +1,502 @@
+{
+ "exams": [
+  {
+   "id": "bcs",
+   "name": "BCS"
+  },
+  {
+   "id": "primary_ntrca",
+   "name": "প্রাইমারি"
+  },
+  {
+   "id": "bank",
+   "name": "ব্যাংক"
+  },
+  {
+   "id": "govt_grade",
+   "name": "সরকারি চাকরি"
+  },
+  {
+   "id": "admission",
+   "name": "অ্যাডমিশন"
+  },
+  {
+   "id": "hsc",
+   "name": "HSC"
+  },
+  {
+   "id": "ssc",
+   "name": "SSC"
+  }
+ ],
+ "topics": [
+  {
+   "id": "bcs_bd_liberation",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "বাংলাদেশ বিষয়াবলি",
+   "title": "মুক্তিযুদ্ধ ও ভাষা আন্দোলন"
+  },
+  {
+   "id": "bcs_bd_constitution",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "বাংলাদেশ বিষয়াবলি",
+   "title": "বাংলাদেশের সংবিধান ও অনুচ্ছেদ"
+  },
+  {
+   "id": "bcs_bn_rabindranath",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "বাংলা ভাষা ও সাহিত্য",
+   "title": "রবীন্দ্রনাথ ঠাকুর ও কাজী নজরুল"
+  },
+  {
+   "id": "bcs_en_preposition",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "English",
+   "title": "Preposition ও Right Form of Verbs"
+  },
+  {
+   "id": "bcs_math_percentage",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "গাণিতিক যুক্তি",
+   "title": "শতকরা, লাভ-ক্ষতি ও সুদকষা"
+  },
+  {
+   "id": "bcs_bn_somas",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "বাংলা ভাষা ও সাহিত্য",
+   "title": "সমাস, সন্ধি ও প্রকৃতি-প্রত্যয়"
+  },
+  {
+   "id": "bcs_intl_un",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "আন্তর্জাতিক বিষয়াবলি",
+   "title": "জাতিসংঘ ও আন্তর্জাতিক সংস্থা"
+  },
+  {
+   "id": "bcs_ict_basics",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "বিজ্ঞান ও আইসিটি",
+   "title": "কম্পিউটার, নেটওয়ার্ক ও সংখ্যা পদ্ধতি"
+  },
+  {
+   "id": "bcs_en_lit",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "English",
+   "title": "English Literature Classics"
+  },
+  {
+   "id": "pri_gk_liberation",
+   "track": "primary_ntrca",
+   "exam": "প্রাইমারি",
+   "subject": "সাধারণ জ্ঞান",
+   "title": "মুক্তিযুদ্ধ, সংবিধান ও শিক্ষা"
+  },
+  {
+   "id": "pri_math_arithmetic",
+   "track": "primary_ntrca",
+   "exam": "প্রাইমারি",
+   "subject": "পাটিগণিত",
+   "title": "ঐকিক নিয়ম, অনুপাত ও শতকরা"
+  },
+  {
+   "id": "pri_bn_grammar",
+   "track": "primary_ntrca",
+   "exam": "প্রাইমারি",
+   "subject": "বাংলা ব্যাকরণ",
+   "title": "সন্ধি, সমাস ও সাহিত্য"
+  },
+  {
+   "id": "pri_en_correction",
+   "track": "primary_ntrca",
+   "exam": "প্রাইমারি",
+   "subject": "English",
+   "title": "Grammar, Voice ও Preposition"
+  },
+  {
+   "id": "bank_math_word",
+   "track": "bank",
+   "exam": "ব্যাংক",
+   "subject": "Bank Math",
+   "title": "Profit-Loss, Mixture & Ratio"
+  },
+  {
+   "id": "bank_en_rc",
+   "track": "bank",
+   "exam": "ব্যাংক",
+   "subject": "English",
+   "title": "Grammar, Vocabulary & Idioms"
+  },
+  {
+   "id": "bank_gk_economy",
+   "track": "bank",
+   "exam": "ব্যাংক",
+   "subject": "Banking & GK",
+   "title": "কেন্দ্রীয় ব্যাংক, অর্থনীতি ও সংস্থা"
+  },
+  {
+   "id": "bank_it_security",
+   "track": "bank",
+   "exam": "ব্যাংক",
+   "subject": "Computer & IT",
+   "title": "Binary, Logic & Networking"
+  },
+  {
+   "id": "govt_gk",
+   "track": "govt_grade",
+   "exam": "সরকারি চাকরি",
+   "subject": "সাধারণ জ্ঞান",
+   "title": "বাংলাদেশ ও সাম্প্রতিক"
+  },
+  {
+   "id": "govt_bangla",
+   "track": "govt_grade",
+   "exam": "সরকারি চাকরি",
+   "subject": "বাংলা",
+   "title": "ব্যাকরণ ও সাহিত্য"
+  },
+  {
+   "id": "govt_math",
+   "track": "govt_grade",
+   "exam": "সরকারি চাকরি",
+   "subject": "সাধারণ গণিত",
+   "title": "শতকরা, জ্যামিতি ও বীজগণিত"
+  },
+  {
+   "id": "govt_english",
+   "track": "govt_grade",
+   "exam": "সরকারি চাকরি",
+   "subject": "English",
+   "title": "Grammar & Usage"
+  },
+  {
+   "id": "adm_bio_cell",
+   "track": "admission",
+   "exam": "অ্যাডমিশন",
+   "subject": "জীববিজ্ঞান",
+   "title": "কোষ, রক্ত ও মানবদেহ"
+  },
+  {
+   "id": "adm_phy_vector",
+   "track": "admission",
+   "exam": "অ্যাডমিশন",
+   "subject": "পদার্থবিজ্ঞান",
+   "title": "ভেক্টর, গতিবিদ্যা ও বলবিদ্যা"
+  },
+  {
+   "id": "adm_chem",
+   "track": "admission",
+   "exam": "অ্যাডমিশন",
+   "subject": "রসায়ন",
+   "title": "পর্যায়বৃত্ত ধর্ম ও জৈব রসায়ন"
+  },
+  {
+   "id": "adm_math",
+   "track": "admission",
+   "exam": "অ্যাডমিশন",
+   "subject": "উচ্চতর গণিত",
+   "title": "বীজগণিত, ত্রিকোণমিতি ও ক্যালকুলাস"
+  },
+  {
+   "id": "adm_gk_eng",
+   "track": "admission",
+   "exam": "অ্যাডমিশন",
+   "subject": "English",
+   "title": "Grammar, Vocabulary ও Literature"
+  },
+  {
+   "id": "adm_bangla",
+   "track": "admission",
+   "exam": "অ্যাডমিশন",
+   "subject": "বাংলা",
+   "title": "সাহিত্য ও ব্যাকরণ"
+  },
+  {
+   "id": "adm_gk",
+   "track": "admission",
+   "exam": "অ্যাডমিশন",
+   "subject": "সাধারণ জ্ঞান",
+   "title": "বাংলাদেশ ও আন্তর্জাতিক"
+  },
+  {
+   "id": "adm_accounting",
+   "track": "admission",
+   "exam": "অ্যাডমিশন",
+   "subject": "হিসাববিজ্ঞান",
+   "title": "জাবেদা, খতিয়ান ও আর্থিক বিবরণী"
+  },
+  {
+   "id": "adm_business",
+   "track": "admission",
+   "exam": "অ্যাডমিশন",
+   "subject": "ব্যবসায় সংগঠন ও ব্যবস্থাপনা",
+   "title": "ব্যবসায়, সংগঠন ও ব্যবস্থাপনা"
+  },
+  {
+   "id": "adm_finance",
+   "track": "admission",
+   "exam": "অ্যাডমিশন",
+   "subject": "ফিন্যান্স ও মার্কেটিং",
+   "title": "অর্থায়ন, ব্যাংকিং ও বিপণন"
+  },
+  {
+   "id": "adm_ict",
+   "track": "admission",
+   "exam": "অ্যাডমিশন",
+   "subject": "ICT",
+   "title": "সংখ্যা পদ্ধতি, ওয়েব ও প্রোগ্রামিং"
+  },
+  {
+   "id": "hsc_ict_number",
+   "track": "hsc",
+   "exam": "HSC",
+   "subject": "ICT",
+   "title": "সংখ্যা পদ্ধতি ও লজিক গেট"
+  },
+  {
+   "id": "hsc_phy_mechanics",
+   "track": "hsc",
+   "exam": "HSC",
+   "subject": "পদার্থবিজ্ঞান",
+   "title": "ভেক্টর, কাজ-ক্ষমতা ও তড়িৎ"
+  },
+  {
+   "id": "hsc_math",
+   "track": "hsc",
+   "exam": "HSC",
+   "subject": "উচ্চতর গণিত",
+   "title": "অন্তরীকরণ ও যোগজীকরণ"
+  },
+  {
+   "id": "hsc_chem",
+   "track": "hsc",
+   "exam": "HSC",
+   "subject": "রসায়ন",
+   "title": "রাসায়নিক পরিবর্তন ও অম্ল-ক্ষার"
+  },
+  {
+   "id": "hsc_bio",
+   "track": "hsc",
+   "exam": "HSC",
+   "subject": "জীববিজ্ঞান",
+   "title": "কোষ ও শারীরতত্ত্ব"
+  },
+  {
+   "id": "ssc_math_trig",
+   "track": "ssc",
+   "exam": "SSC",
+   "subject": "সাধারণ গণিত",
+   "title": "ত্রিকোণমিতি, বীজগণিত ও শতকরা"
+  },
+  {
+   "id": "ssc_ict",
+   "track": "ssc",
+   "exam": "SSC",
+   "subject": "ICT",
+   "title": "ইন্টারনেট, ডাটাবেস ও সংখ্যা পদ্ধতি"
+  },
+  {
+   "id": "ssc_phy",
+   "track": "ssc",
+   "exam": "SSC",
+   "subject": "পদার্থবিজ্ঞান",
+   "title": "গতি, বল ও তড়িৎ সূত্র"
+  },
+  {
+   "id": "ssc_chem",
+   "track": "ssc",
+   "exam": "SSC",
+   "subject": "রসায়ন",
+   "title": "পর্যায় সারণি ও pH মান"
+  },
+  {
+   "id": "ssc_bio",
+   "track": "ssc",
+   "exam": "SSC",
+   "subject": "জীববিজ্ঞান",
+   "title": "কোষ বিভাজন ও মানবতন্ত্র"
+  },
+  {
+   "id": "ssc_bn_en_bgs",
+   "track": "ssc",
+   "exam": "SSC",
+   "subject": "বাংলা ও বাওবি",
+   "title": "বাংলা সাহিত্য ও মুক্তিযুদ্ধ"
+  }
+ ],
+ "builtIn": [
+  [
+   "bcs_bd_liberation",
+   "pri_gk_liberation",
+   "govt_gk",
+   "adm_gk",
+   "ssc_bn_en_bgs"
+  ],
+  [
+   "bcs_bd_constitution",
+   "pri_gk_liberation",
+   "govt_gk"
+  ],
+  [
+   "bcs_bd_liberation",
+   "pri_gk_liberation",
+   "govt_gk",
+   "ssc_bn_en_bgs",
+   "adm_gk"
+  ],
+  [
+   "bcs_bd_constitution",
+   "pri_gk_liberation",
+   "govt_gk"
+  ],
+  [
+   "bcs_bn_rabindranath",
+   "pri_bn_grammar",
+   "govt_bangla",
+   "ssc_bn_en_bgs",
+   "adm_bangla"
+  ],
+  [
+   "bcs_bn_rabindranath",
+   "pri_bn_grammar",
+   "govt_bangla"
+  ],
+  [
+   "bcs_bn_somas",
+   "pri_bn_grammar",
+   "govt_bangla"
+  ],
+  [
+   "bcs_bn_somas",
+   "pri_bn_grammar",
+   "govt_bangla"
+  ],
+  [
+   "bcs_en_preposition",
+   "pri_en_correction",
+   "bank_en_rc",
+   "govt_english",
+   "adm_gk_eng"
+  ],
+  [
+   "bcs_en_preposition",
+   "pri_en_correction",
+   "bank_en_rc",
+   "govt_english",
+   "adm_gk_eng"
+  ],
+  [
+   "bcs_en_lit",
+   "bank_en_rc",
+   "adm_gk_eng"
+  ],
+  [
+   "bcs_en_lit",
+   "bank_en_rc",
+   "adm_gk_eng"
+  ],
+  [
+   "bcs_math_percentage",
+   "pri_math_arithmetic",
+   "bank_math_word",
+   "govt_math",
+   "ssc_math_trig"
+  ],
+  [
+   "bcs_math_percentage",
+   "pri_math_arithmetic",
+   "govt_math",
+   "ssc_math_trig",
+   "adm_math"
+  ],
+  [
+   "ssc_math_trig",
+   "hsc_math",
+   "adm_math"
+  ],
+  [
+   "hsc_math",
+   "adm_math"
+  ],
+  [
+   "hsc_math",
+   "adm_math"
+  ],
+  [
+   "hsc_phy_mechanics",
+   "adm_phy_vector"
+  ],
+  [
+   "ssc_phy",
+   "hsc_phy_mechanics",
+   "adm_phy_vector"
+  ],
+  [
+   "ssc_chem",
+   "hsc_chem",
+   "adm_chem"
+  ],
+  [
+   "adm_bio_cell",
+   "hsc_bio",
+   "ssc_bio"
+  ],
+  [
+   "hsc_ict_number",
+   "ssc_ict",
+   "bcs_ict_basics",
+   "bank_it_security"
+  ],
+  [
+   "hsc_ict_number",
+   "bcs_ict_basics",
+   "bank_it_security"
+  ],
+  [
+   "bcs_intl_un",
+   "bank_gk_economy",
+   "govt_gk"
+  ],
+  [
+   "bank_gk_economy",
+   "bcs_bd_constitution",
+   "govt_gk"
+  ],
+  [
+   "bank_math_word",
+   "bcs_math_percentage",
+   "pri_math_arithmetic",
+   "ssc_phy"
+  ],
+  [
+   "adm_bio_cell",
+   "hsc_bio",
+   "ssc_bio"
+  ],
+  [
+   "bcs_math_percentage",
+   "pri_math_arithmetic",
+   "govt_math",
+   "ssc_math_trig"
+  ],
+  [
+   "bank_math_word",
+   "bcs_math_percentage",
+   "pri_math_arithmetic",
+   "govt_math"
+  ],
+  [
+   "bcs_bd_constitution",
+   "pri_gk_liberation",
+   "govt_gk"
+  ]
+ ]
+}

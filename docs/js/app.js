@@ -1,0 +1,624 @@
+// The admin page: what there is, adding more by Excel, and what students report.
+import * as api from "./api.js";
+import { confirmDelete, dialog, h, icon, toast } from "./dom.js";
+import * as sheets from "./sheets.js";
+
+const { bn, dayBn } = sheets;
+const root = document.getElementById("app");
+const LETTERS = ["ক", "খ", "গ", "ঘ"];
+/** A subject with fewer questions than this is marked. */
+const FEW = 20;
+const SHOWN = 50;
+
+const catalogue = await (await fetch("data/catalogue.json")).json();
+const topicById = new Map(catalogue.topics.map((t) => [t.id, t]));
+const examName = new Map(catalogue.exams.map((e) => [e.id, e.name]));
+
+const today = () => new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 10); // in Bangladesh
+const dayOf = (time) => dayBn(new Date(Date.parse(time) + 6 * 3600000).toISOString().slice(0, 10));
+const n = (count, unit) => `${bn(count)}${unit}`;
+
+// ------------------------------------------------------------- what is loaded
+
+const SOURCES = { questions: api.questions.all, circulars: api.circulars.all, written: api.written.all, reports: api.reports.open };
+const FRESH = 2 * 60000;
+let loaded = {};
+/** What the database has, asked again when the last answer is a few minutes old. */
+function get(name) {
+  if (loaded[name]?.at > Date.now() - FRESH) return loaded[name].rows;
+  const rows = SOURCES[name]();
+  loaded[name] = { at: Date.now(), rows };
+  rows.catch(() => delete loaded[name]);
+  return rows;
+}
+
+const topicsOf = (q) => q.question_topic_map.map((m) => topicById.get(m.node_id)).filter(Boolean);
+let filter = { text: "", exam: "", subject: "", shown: SHOWN };
+
+// ---------------------------------------------------------------------- pages
+
+const PAGES = {
+  home: { name: "সারসংক্ষেপ", icon: "house", show: homePage },
+  questions: { name: "প্রশ্ন", icon: "exam", show: questionsPage },
+  circulars: { name: "সার্কুলার", icon: "megaphone", show: circularsPage },
+  written: { name: "লিখিত প্রশ্ন", icon: "pen", show: writtenPage },
+  reports: { name: "রিপোর্ট", icon: "flag", show: reportsPage },
+};
+
+const go = (page) => {
+  if (location.hash === `#${page}`) showPage();
+  else location.hash = page;
+};
+
+const main = h("main");
+const badge = h("span.badge", { hidden: true });
+let visit = 0;
+
+function frame() {
+  const links = Object.entries(PAGES).map(([id, p]) =>
+    h("a", { href: `#${id}`, "data-page": id }, icon(p.icon), h("span", {}, p.name), id === "reports" && badge));
+  root.replaceChildren(
+    h("div.frame", {},
+      h("header", {},
+        h("div.brand", {}, h("img", { src: "logo.webp", alt: "", width: 40, height: 40 }),
+          h("div", {}, h("b", {}, "PrepBattle"), h("small", {}, "অ্যাডমিন"))),
+        h("nav", { "aria-label": "পাতা" }, links),
+        h("div.who", {}, h("small", { title: api.signedInAs() }, api.signedInAs()),
+          h("button.plain", { type: "button", onclick: async () => (await api.signOut(), leave()) }, "লগআউট"))),
+      main));
+  addEventListener("hashchange", showPage);
+  showPage();
+  countReports();
+}
+
+const countReports = () =>
+  get("reports").then((r) => {
+    badge.hidden = !r.length;
+    badge.textContent = bn(r.length);
+  }, () => {});
+
+/** Draws the page of the address. A page that is slow must not cover a later one. */
+async function showPage() {
+  const [id, part] = location.hash.slice(1).split("/");
+  const page = PAGES[id] ?? PAGES.home;
+  const mine = ++visit;
+  for (const a of root.querySelectorAll("nav a")) {
+    a.toggleAttribute("aria-current", (PAGES[a.dataset.page] ?? PAGES.home) === page);
+  }
+  document.title = `${page.name}, PrepBattle অ্যাডমিন`;
+  main.replaceChildren(h("h1", {}, page.name), h("p.muted", { role: "status" }, "আনা হচ্ছে..."));
+  try {
+    const content = part === "add" && KINDS[id] ? await uploadPage(id) : await page.show();
+    if (mine === visit) main.replaceChildren(...content);
+  } catch (e) {
+    if (mine === visit) main.replaceChildren(h("h1", {}, page.name), problem(e), retry());
+  }
+}
+
+const problem = (e) => {
+  if (!(e instanceof api.ApiError || e instanceof sheets.SheetError)) console.error(e);
+  const text = e instanceof api.ApiError || e instanceof sheets.SheetError ? e.message : `কিছু একটা ভুল হয়েছে। ${e.message}`;
+  return h("div.notice.bad", { role: "alert" }, icon("warning"), h("p", {}, text));
+};
+const retry = () => h("button", { type: "button", onclick: showPage }, icon("refresh"), "আবার চেষ্টা করুন");
+
+const pageHead = (title, note, ...actions) =>
+  h("div.head", {}, h("div", {}, h("h1", {}, title), h("p.muted", {}, note)), h("div.actions", {}, actions));
+const addButton = (id) => h("a.button.main", { href: `#${id}/add` }, icon("upload"), "এক্সেল দিয়ে যোগ করুন");
+const empty = (text) => h("p.empty", {}, text);
+
+/** Runs [job] with the button held, and says what went wrong if it did. */
+async function busy(button, job) {
+  button.disabled = true;
+  try {
+    await job();
+  } catch (e) {
+    toast(e.message);
+    if (!(e instanceof api.ApiError)) console.error(e);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// ----------------------------------------------------------------------- home
+
+async function homePage() {
+  const [questions, circulars, written, reports] = await Promise.all(["questions", "circulars", "written", "reports"].map(get));
+  const live = questions.filter((q) => q.status === "published");
+  const running = circulars.filter((c) => c.deadline >= today()).length;
+  const tile = (page, count, name, note) =>
+    h("a.tile", { href: `#${page}` }, h("b", {}, bn(count)), h("span", {}, name), h("small", {}, note));
+
+  // A question can be in several topics of one subject, and counts once there.
+  const counts = new Map();
+  const sets = [...live.map((q) => q.question_topic_map.map((m) => m.node_id)), ...catalogue.builtIn];
+  for (const ids of sets) {
+    const places = new Set(ids.map((id) => topicById.get(id)).filter(Boolean).flatMap((t) => [t.track, `${t.track}|${t.subject}`]));
+    for (const p of places) counts.set(p, (counts.get(p) ?? 0) + 1);
+  }
+  const most = Math.max(FEW, ...catalogue.topics.map((t) => counts.get(`${t.track}|${t.subject}`) ?? 0));
+
+  const examCard = ({ id, name }) => {
+    const subjects = [...new Set(catalogue.topics.filter((t) => t.track === id).map((t) => t.subject))];
+    return h("section.card", {},
+      h("h3", {}, name, h("span.muted", {}, n(counts.get(id) ?? 0, "টি"))),
+      subjects.map((subject) => {
+        const count = counts.get(`${id}|${subject}`) ?? 0;
+        const bar = h("i");
+        bar.style.width = `${(count / most) * 100}%`;
+        return h("button.row", {
+          type: "button",
+          onclick: () => {
+            filter = { text: "", exam: id, subject, shown: SHOWN };
+            go("questions");
+          },
+        },
+        h("span", {}, subject), h("span.count", {}, count < FEW && h("em", {}, "কম"), bn(count)),
+        h(count < FEW ? "span.bar.few" : "span.bar", {}, bar));
+      }));
+  };
+
+  return [
+    pageHead("সারসংক্ষেপ", "অ্যাপে এখন যা আছে"),
+    h("div.tiles", {},
+      tile("questions", live.length + catalogue.builtIn.length, "প্রশ্ন", `${n(live.length, "টি")} ডাটাবেসে, ${n(catalogue.builtIn.length, "টি")} অ্যাপের সঙ্গে দেওয়া`),
+      tile("written", written.reduce((sum, p) => sum + p.questions.length, 0), "লিখিত প্রশ্ন", `${n(written.length, "টি")} বিষয়ের`),
+      tile("circulars", running, "চলতি সার্কুলার", "আপনার যোগ করা, পোর্টালেরগুলো বাদে"),
+      tile("reports", reports.length, "খোলা রিপোর্ট", reports.length ? "ছাত্ররা ভুল ধরেছে" : "সব মিটে গেছে")),
+    h("h2", {}, "কোন পরীক্ষায় কত প্রশ্ন"),
+    h("p.muted", {}, `কোনো বিষয়ে ${bn(FEW)}টির কম থাকলে “কম” লেখা। একই প্রশ্ন একাধিক পরীক্ষায় থাকতে পারে।`),
+    h("div.exams", {}, catalogue.exams.map(examCard)),
+  ];
+}
+
+// ------------------------------------------------------------------ questions
+
+const bubbles = (q) =>
+  h("ol.options", {}, q.options_json.map((text, i) =>
+    h(i === q.correct_index ? "li.right" : "li", {}, h("i", {}, LETTERS[i]), h("span", {}, text),
+      i === q.correct_index && h("span.sr", {}, "(সঠিক উত্তর)"))));
+
+async function questionsPage() {
+  const all = await get("questions");
+  const folded = new Map(all.map((q) => [q.id, sheets.fold([q.stem_bn, ...q.options_json].join(" "))]));
+  const list = h("div");
+
+  const draw = () => {
+    const wanted = sheets.fold(filter.text);
+    const found = all.filter((q) => {
+      if (wanted && !folded.get(q.id).includes(wanted)) return false;
+      if (filter.exam === "none") return topicsOf(q).length === 0;
+      if (filter.exam === "waiting") return q.status !== "published";
+      return !filter.exam || topicsOf(q).some((t) => t.track === filter.exam && (!filter.subject || t.subject === filter.subject));
+    });
+    list.replaceChildren(
+      h("p.muted", { role: "status" }, `${n(found.length, "টি")} প্রশ্ন`),
+      ...found.slice(0, filter.shown).map((q) => questionCard(q)),
+      found.length > filter.shown
+        ? h("button", { type: "button", onclick: () => ((filter.shown += SHOWN), draw()) }, icon("more"), "আরও দেখুন")
+        : found.length ? "" : empty(all.length ? "এমন কোনো প্রশ্ন নেই।" : "ডাটাবেসে এখনো কোনো প্রশ্ন নেই।"),
+    );
+  };
+
+  const subject = h("select", { "aria-label": "বিষয়", onchange: () => ((filter.subject = subject.value), (filter.shown = SHOWN), draw()) });
+  const fillSubjects = () => {
+    const names = [...new Set(catalogue.topics.filter((t) => t.track === filter.exam).map((t) => t.subject))];
+    subject.replaceChildren(h("option", { value: "" }, "সব বিষয়"), ...names.map((s) => h("option", { value: s }, s)));
+    subject.value = filter.subject;
+    subject.hidden = !names.length;
+  };
+  const exam = h("select", {
+    "aria-label": "পরীক্ষা",
+    onchange: () => {
+      filter = { ...filter, exam: exam.value, subject: "", shown: SHOWN };
+      fillSubjects();
+      draw();
+    },
+  },
+  h("option", { value: "" }, "সব পরীক্ষা"),
+  catalogue.exams.map((e) => h("option", { value: e.id }, e.name)),
+  all.some((q) => q.status !== "published") && h("option", { value: "waiting" }, "প্রকাশ হয়নি এমন"),
+  all.some((q) => !topicsOf(q).length) && h("option", { value: "none" }, "টপিক নেই এমন"));
+  exam.value = filter.exam;
+  if (exam.selectedIndex < 0) exam.value = filter.exam = "";
+  fillSubjects();
+  draw();
+
+  return [
+    pageHead("প্রশ্ন", "ডাটাবেসে জমা প্রশ্ন, নতুনগুলো আগে", addButton("questions")),
+    h("div.filters", {},
+      h("label.search", {}, icon("search"), h("input", {
+        type: "search", placeholder: "প্রশ্নে খুঁজুন", "aria-label": "প্রশ্নে খুঁজুন", value: filter.text,
+        oninput: (e) => ((filter.text = e.target.value), (filter.shown = SHOWN), draw()),
+      })),
+      exam, subject),
+    list,
+  ];
+}
+
+const refreshPage = (...names) => {
+  for (const name of names) delete loaded[name];
+  countReports();
+  return showPage();
+};
+
+function questionCard(q) {
+  const note = q.explanation_360?.core_bn;
+  const edit = h("button.plain", { type: "button", onclick: () => editQuestion(q) }, icon("pen"), "ঠিক করুন");
+  const remove = h("button.plain", {
+    type: "button",
+    onclick: async () => {
+      if (!(await confirmDelete("প্রশ্নটি মুছবেন?", q.stem_bn, "সব ছাত্রের অ্যাপ থেকে সরে যাবে। মুছলে আর ফেরানো যাবে না।"))) return;
+      await busy(remove, async () => {
+        await api.questions.remove(q.id);
+        const about = (await get("reports")).filter((r) => r.question_ref === q.id).map((r) => r.id);
+        if (about.length) await api.reports.settle(about, true);
+        toast("প্রশ্ন মোছা হয়েছে।");
+        await refreshPage("questions", "reports");
+      });
+    },
+  }, icon("trash"), "মুছুন");
+  const places = topicsOf(q).map((t) => sheets.topicLabel(t));
+  return h("article.card", {},
+    h("p.muted.small", {}, places.length ? places.join(" • ") : "কোনো টপিকে যুক্ত নয়, তাই অ্যাপে কোনো বিষয়ে দেখায় না"),
+    h("p.stem", {}, q.stem_bn),
+    bubbles(q),
+    note && h("p.why", {}, note),
+    h("footer", {},
+      h("span.muted.small", {}, dayOf(q.created_at), q.status !== "published" && h("em.tag", {}, "প্রকাশ হয়নি")),
+      h("div.actions", {}, edit, remove)));
+}
+
+/** Changes the words or the answer of a saved question. Its topics stay. */
+function editQuestion(q, afterwards = () => {}) {
+  const live = q.status === "published";
+  return dialog("প্রশ্ন ঠিক করুন", (close) => {
+    const stem = h("textarea", { rows: 3, value: q.stem_bn });
+    const options = q.options_json.map((text, i) => h("input", { value: text, "aria-label": `অপশন ${LETTERS[i]}` }));
+    const marks = LETTERS.map((_, i) => h("input", { type: "radio", name: "right", checked: i === q.correct_index, "aria-label": `${LETTERS[i]} সঠিক` }));
+    const why = h("textarea", { rows: 3, value: q.explanation_360?.core_bn ?? "" });
+    const wrong = h("p.error", { role: "alert" });
+    const save = h("button.main", { type: "submit" }, live ? "সেভ করুন" : "সেভ করে প্রকাশ করুন");
+    return [h("form", {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const clean = (el) => sheets.plainDollars(el.value.normalize("NFC").trim());
+        const texts = options.map(clean);
+        const right = marks.findIndex((m) => m.checked);
+        wrong.textContent = !clean(stem) || texts.some((t) => !t) ? "প্রশ্ন আর চারটি অপশনই লিখতে হবে।"
+          : new Set(texts.map(sheets.fold)).size < 4 ? "দুটি অপশন একই।" : "";
+        if (wrong.textContent) return;
+        save.disabled = true;
+        try {
+          const same = texts.every((t, i) => t === q.options_json[i]) && right === q.correct_index;
+          const plain = (option) => `সঠিক উত্তর: ${option}`;
+          const note = clean(why) === plain(q.options_json[q.correct_index]) ? "" : clean(why);
+          await api.questions.change(q.id, {
+            stem_bn: clean(stem),
+            stem_hash: await sheets.questionKey(clean(stem), texts),
+            options_json: texts,
+            correct_index: right,
+            // The note under each option spoke of the old ones.
+            explanation_360: { ...q.explanation_360, core_bn: note || plain(texts[right]), ...(!same && { option_notes: [] }) },
+            has_latex: [clean(stem), note, ...texts].join(" ").replaceAll("\\$", "").includes("$"),
+            status: "published",
+            updated_at: new Date().toISOString(),
+          });
+          close(true);
+          toast("সেভ হয়েছে। ছাত্ররা অ্যাপ খুললেই ঠিকটা পাবে।");
+          await afterwards();
+          await refreshPage("questions", "reports");
+        } catch (error) {
+          wrong.textContent = error.message;
+          save.disabled = false;
+        }
+      },
+    },
+    h("label", {}, "প্রশ্ন", stem),
+    h("fieldset", {}, h("legend", {}, "অপশন, আর যেটা সঠিক সেটার গোল ঘর ভরুন"),
+      options.map((o, i) => h("div.option", {}, h("label.bubble", {}, marks[i], h("i", {}, LETTERS[i])), o))),
+    h("label", {}, "ব্যাখ্যা", why),
+    wrong,
+    h("div.actions", {}, h("button", { type: "button", onclick: () => close(false) }, "বাতিল"), save))];
+  });
+}
+
+// ------------------------------------------------------ circulars and written
+
+function savedCard(name, title, lines, source, id) {
+  const remove = h("button.plain", {
+    type: "button",
+    onclick: async () => {
+      if (!(await confirmDelete("মুছে ফেলবেন?", title, "সব ছাত্রের অ্যাপ থেকে সরে যাবে। মুছলে আর ফেরানো যাবে না।"))) return;
+      await busy(remove, async () => {
+        await source.remove(id);
+        toast("মোছা হয়েছে।");
+        await refreshPage(name);
+      });
+    },
+  }, icon("trash"), "মুছুন");
+  return h("article.card.saved", {}, h("div", {}, h("h3", {}, title), lines), remove);
+}
+
+async function circularsPage() {
+  const all = await get("circulars");
+  const card = (c) => savedCard("circulars", c.org, [
+    h("p", {}, c.posts.map((p) => (p.count ? `${p.name} (${n(p.count, " জন")})` : p.name)).join(", ")),
+    h("p.muted", {}, `আবেদনের শেষ তারিখ ${dayBn(c.deadline)}`),
+  ], api.circulars, c.id);
+  const [running, over] = [all.filter((c) => c.deadline >= today()), all.filter((c) => c.deadline < today())];
+  return [
+    pageHead("সার্কুলার", "আপনার যোগ করা সার্কুলার। সরকারি পোর্টালেরগুলো নিজে থেকেই আসে।", addButton("circulars")),
+    ...running.map(card),
+    running.length ? "" : empty("এখন কোনো চলতি সার্কুলার নেই।"),
+    over.length ? h("details", {}, h("summary", {}, `তারিখ পার হয়েছে ${n(over.length, "টি")}, অ্যাপে আর দেখায় না`), over.map(card)) : "",
+  ];
+}
+
+async function writtenPage() {
+  const all = await get("written");
+  return [
+    pageHead("লিখিত প্রশ্ন", "লিখিত পরীক্ষার বিগত প্রশ্ন", addButton("written")),
+    ...all.map((p) => savedCard("written", `${p.exam}, ${bn(p.year)}`, [
+      h("p", {}, p.subject),
+      h("p.muted", {}, `${examName.get(p.track_id) ?? p.track_id}, ${n(p.questions.length, "টি")} প্রশ্ন, ${n(p.questions.filter((q) => q.answer).length, "টির")} উত্তর আছে`),
+    ], api.written, p.id)),
+    all.length ? "" : empty("এখনো কোনো লিখিত প্রশ্ন নেই।"),
+  ];
+}
+
+// -------------------------------------------------------------------- reports
+
+async function reportsPage() {
+  const [reports, questions] = await Promise.all([get("reports"), get("questions")]);
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  const groups = new Map();
+  for (const r of reports) {
+    const key = r.question_ref || r.stem_bn || r.id;
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  const card = ([ref, items]) => {
+    const q = byId.get(ref);
+    const ids = items.map((r) => r.id);
+    const settle = h("button", {
+      type: "button",
+      onclick: () => busy(settle, async () => {
+        await api.reports.settle(ids, true);
+        toast("মিটে গেছে হিসেবে রাখা হলো।", async () => {
+          await api.reports.settle(ids, false).catch((e) => toast(e.message));
+          await refreshPage("reports");
+        });
+        await refreshPage("reports");
+      }),
+    }, icon("check"), "মিটে গেছে");
+    return h("article.card", {},
+      h("p.stem", {}, q?.stem_bn ?? (items[0].stem_bn || "প্রশ্নের লেখা আসেনি")),
+      q && bubbles(q),
+      h("ul.reasons", {}, items.slice(0, 20).map((r) => h("li", {}, r.reason_bn, h("small.muted", {}, dayOf(r.created_at))))),
+      items.length > 20 && h("p.muted", {}, `আরও ${n(items.length - 20, "টি")} রিপোর্ট আছে।`),
+      h("footer", {},
+        h("span.muted.small", {}, q ? "" : /^q_\w+$/.test(ref)
+          ? `অ্যাপের সঙ্গে দেওয়া প্রশ্ন (${ref}), এখান থেকে বদলানো যায় না`
+          : "প্রশ্নটি ডাটাবেসে আর নেই"),
+        h("div.actions", {},
+          q && h("button.main", { type: "button", onclick: () => editQuestion(q, () => api.reports.settle(ids, true)) }, icon("pen"), "প্রশ্ন ঠিক করুন"),
+          settle)));
+  };
+  return [
+    pageHead("রিপোর্ট", "ছাত্ররা যেসব প্রশ্নে ভুল ধরেছে। ঠিক করে সেভ করলে রিপোর্ট নিজেই মিটে যায়।"),
+    ...[...groups].map(card),
+    groups.size ? "" : empty("কোনো রিপোর্ট বাকি নেই।"),
+  ];
+}
+
+// --------------------------------------------------------------- Excel upload
+
+const STATUS = { error: "ঠিক করতে হবে", new: "নতুন", update: "বদলাবে", same: "আগে থেকেই আছে" };
+const tally = (rows, status) => rows.filter((r) => r.status === status).length;
+
+const KINDS = {
+  questions: {
+    title: "এক্সেল দিয়ে প্রশ্ন যোগ", unit: "প্রশ্ন", form: "PrepBattle-Questions.xlsx",
+    formNote: "সব ঘর সাজানো আছে। পরীক্ষা ও টপিক তালিকা থেকে বেছে নেওয়া যায়।",
+    fill: "প্রশ্ন লিখুন",
+    fillNote: "প্রতি সারিতে একটি প্রশ্ন, চারটি অপশন আর সঠিক উত্তর। যে টপিক বেছে নেবেন, প্রশ্ন সেখানেই যাবে।",
+    async check(name, bytes) {
+      const rows = await sheets.readQuestions(name, bytes, catalogue.topics);
+      const good = rows.filter((r) => r.status !== "error");
+      sheets.compareQuestions(rows, await api.questions.byKey(good.map((r) => r.key)));
+      return {
+        rows,
+        async save() {
+          const changed = good.filter((r) => r.status !== "same");
+          const nodes = new Map(changed.map((r) => [r.key, r.topics.map((t) => t.id)]));
+          const topics = [...new Map(changed.flatMap((r) => r.topics).map((t) => [t.id, t])).values()];
+          await api.questions.save(changed.map(sheets.questionRecord), (key) => nodes.get(key) ?? [], topics);
+        },
+      };
+    },
+    line: (r) => [
+      h("p.stem", {}, r.stem || "(প্রশ্ন ফাঁকা)"),
+      r.status !== "error" && [
+        bubbles({ options_json: r.options, correct_index: r.correct }),
+        h("p.muted.small", {}, r.topics.map((t) => sheets.topicLabel(t)).join(" • ")),
+      ],
+    ],
+  },
+  circulars: {
+    title: "এক্সেল দিয়ে সার্কুলার যোগ", unit: "পদ", form: "PrepBattle-Circulars.xlsx",
+    formNote: "সব ঘর সাজানো আছে, পাশে একটা নমুনাও আছে।",
+    fill: "সার্কুলার লিখুন",
+    fillNote: "প্রতি সারিতে একটি পদ। একই প্রতিষ্ঠানের সব পদ অ্যাপে একটি সার্কুলারে দেখাবে।",
+    async check(name, bytes) {
+      const rows = await sheets.readCirculars(name, bytes, today());
+      const changed = await sheets.groupCirculars(rows, await api.circulars.all());
+      return { rows, save: () => api.circulars.save(changed) };
+    },
+    line: (r) => [
+      h("p.stem", {}, r.org || "(নাম ফাঁকা)"),
+      r.status !== "error" && [
+        h("p", {}, `${r.post}: ${r.count ? n(r.count, " জন") : "সংখ্যা উল্লেখ নেই"}`),
+        h("p.muted", {}, `আবেদনের শেষ তারিখ ${dayBn(r.deadline)}`, r.published && `, শুরু ${dayBn(r.published)}`),
+        [r.apply_url, r.website].filter(Boolean).map((u) => h("p.muted.small", {}, u)),
+      ],
+    ],
+  },
+  written: {
+    title: "এক্সেল দিয়ে লিখিত প্রশ্ন যোগ", unit: "প্রশ্ন", form: "PrepBattle-Written.xlsx",
+    formNote: "সব ঘর সাজানো আছে, পাশে একটা নমুনাও আছে।",
+    fill: "প্রশ্ন লিখুন",
+    fillNote: "প্রতি সারিতে একটি প্রশ্ন। পরীক্ষার নাম, সাল ও বিষয় আগের সারির মতো হলে ফাঁকা রাখা যায়।",
+    async check(name, bytes) {
+      const rows = await sheets.readWritten(name, bytes, today());
+      const changed = sheets.mergeWritten(rows, await api.written.all(), new Date().toISOString());
+      return { rows, save: () => api.written.save(changed) };
+    },
+    line: (r) => [
+      h("p.stem", {}, r.text || "(প্রশ্ন ফাঁকা)"),
+      r.status !== "error" && [
+        h("p", {}, `${r.exam}, ${r.year}, ${r.subject}`),
+        h("p.muted", {}, `প্রশ্ন ${r.no}`, r.marks && `, মান ${r.marks}`, r.answer ? ", উত্তর আছে" : ", উত্তর দেওয়া নেই"),
+      ],
+    ],
+  },
+};
+
+async function uploadPage(id) {
+  const kind = KINDS[id];
+  const result = h("div", { "aria-live": "polite" });
+  const input = h("input", { type: "file", accept: ".xlsx,.csv", hidden: true });
+  const choose = h("button.main", { type: "button", onclick: () => input.click() }, icon("upload"), "ফাইল বেছে নিন");
+  let turn = 0;
+
+  const read = async (file) => {
+    if (!file) return;
+    const mine = ++turn;
+    choose.disabled = true;
+    result.replaceChildren(h("p.muted", {}, "ফাইল পড়া হচ্ছে..."));
+    try {
+      const checked = await kind.check(file.name, new Uint8Array(await file.arrayBuffer()));
+      if (mine === turn) result.replaceChildren(...report(file.name, checked));
+    } catch (e) {
+      result.replaceChildren(problem(e));
+    } finally {
+      choose.disabled = false;
+    }
+  };
+  input.addEventListener("change", () => {
+    read(input.files[0]);
+    input.value = ""; // so that the corrected file can be chosen again
+  });
+
+  const report = (name, { rows, save }) => {
+    const ready = tally(rows, "new") + tally(rows, "update");
+    const bad = tally(rows, "error");
+    let only = bad ? "error" : "";
+    const list = h("div");
+    const chips = h("div.chips");
+    const draw = () => {
+      const chip = (status, label, count) =>
+        h("button.chip", { type: "button", "aria-pressed": String(only === status), onclick: () => ((only = status), draw()) }, `${label} ${bn(count)}`);
+      chips.replaceChildren(chip("", "সব", rows.length),
+        ...Object.entries(STATUS).filter(([s]) => tally(rows, s)).map(([s, label]) => chip(s, label, tally(rows, s))));
+      const some = rows.filter((r) => !only || r.status === only);
+      list.replaceChildren(
+        ...some.slice(0, 200).map((r) => h("article.card", {},
+          h("p.between", {}, h("span.muted.small", {}, `সারি ${bn(r.row)}`), h(`em.tag.${r.status}`, {}, STATUS[r.status])),
+          kind.line(r),
+          r.errors.map((e) => h("p.error", {}, bn(e))))),
+        some.length > 200 ? h("p.muted", {}, `প্রথম ২০০টি দেখানো হলো, মোট ${n(some.length, "টি")}।`) : "");
+    };
+    draw();
+    const store = h("button.main", {
+      type: "button",
+      disabled: !ready,
+      onclick: async () => {
+        store.disabled = choose.disabled = true;
+        store.replaceChildren("জমা হচ্ছে...");
+        try {
+          await save();
+          delete loaded[id];
+          result.replaceChildren(h("div.notice.good", {}, icon("done"), h("p", {},
+            `${n(tally(rows, "new"), "টি")} নতুন ${kind.unit} যোগ হয়েছে, ${n(tally(rows, "update"), "টি")} বদলেছে। ছাত্ররা অ্যাপ খুললেই পাবে।`,
+            bad ? ` ${n(bad, "টি")} সারি বাদ পড়েছে, ঠিক করে একই ফাইল আবার দিন।` : "")),
+          h("a.button", { href: `#${id}` }, "তালিকায় দেখুন"));
+        } catch (e) {
+          result.replaceChildren(problem(e), h("p.muted", {}, "একই ফাইল আবার দিলেই হবে, কিছুই দুবার জমা হবে না।"));
+        } finally {
+          choose.disabled = false;
+        }
+      },
+    }, icon("check"), ready ? `${n(ready, "টি")} ${kind.unit} জমা করুন` : "জমা করার মতো কিছু নেই");
+    return [
+      h("h2", {}, name),
+      h("div.bar-actions", {}, store, bad ? h("span.error", {}, `ভুল থাকা ${n(bad, "টি")} সারি জমা হবে না।`) : ""),
+      chips, list,
+    ];
+  };
+
+  const step = (number, title, note, action) =>
+    h("section.card.step", {}, h("h3", {}, h("i", {}, bn(number)), title), h("p.muted", {}, note), action);
+  const steps = h("div.steps", {
+    ondragover: (e) => e.preventDefault(),
+    ondrop: (e) => {
+      e.preventDefault();
+      if (!choose.disabled) read(e.dataTransfer.files[0]);
+    },
+  },
+  step(1, "ফর্ম নামান", kind.formNote,
+    h("a.button", { href: `forms/${id}.xlsx`, download: kind.form }, icon("download"), "এক্সেল ফর্ম নামান")),
+  step(2, kind.fill, kind.fillNote),
+  step(3, "আপলোড করুন", "আগে মিলিয়ে দেখাবে কোন সারিতে কী ভুল। আপনি বললে তবেই জমা হবে।", [choose, input]));
+
+  return [h("a.back", { href: `#${id}` }, icon("left"), PAGES[id].name), h("h1", {}, kind.title), steps, result];
+}
+
+// -------------------------------------------------------------------- sign-in
+
+function leave(message = "") {
+  loaded = {};
+  removeEventListener("hashchange", showPage);
+  visit++;
+  for (const box of document.querySelectorAll("dialog")) box.close();
+  signInPage(message);
+}
+api.onSignedOut(() => leave("লগইনের মেয়াদ শেষ। আবার লগইন করুন।"));
+
+function signInPage(message = "") {
+  const email = h("input", { type: "email", autocomplete: "username", required: true, autofocus: true });
+  const password = h("input", { type: "password", autocomplete: "current-password", required: true });
+  const wrong = h("p.error", { role: "alert" }, message);
+  const enter = h("button.main", { type: "submit" }, "লগইন করুন");
+  document.title = "PrepBattle অ্যাডমিন";
+  root.replaceChildren(h("form.sign-in", {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      enter.disabled = true;
+      wrong.textContent = "";
+      try {
+        await api.signIn(email.value.trim(), password.value);
+        frame();
+      } catch (error) {
+        wrong.textContent = error.message;
+        password.value = "";
+        enter.disabled = false;
+      }
+    },
+  },
+  h("img", { src: "logo.webp", alt: "", width: 64, height: 64 }),
+  h("h1", {}, "PrepBattle অ্যাডমিন"),
+  h("label", {}, "ইমেইল", email),
+  h("label", {}, "পাসওয়ার্ড", password),
+  wrong, enter));
+}
+
+if (window.top !== window.self) {
+  root.textContent = "এই পাতা অন্য সাইটের ভেতরে খোলা যায় না।";
+} else {
+  try {
+    (await api.resume()) ? frame() : signInPage();
+  } catch (e) {
+    if (api.signedInAs()) root.replaceChildren(h("div.sign-in", {}, problem(e), h("button", { type: "button", onclick: () => location.reload() }, icon("refresh"), "আবার চেষ্টা করুন")));
+    else signInPage(e.message);
+  }
+}

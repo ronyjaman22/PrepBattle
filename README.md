@@ -6,3 +6,5 @@ puts the result on the `feed` branch.
 
 Dates and circulars are copied from official pages as they stand. Always check
 the original notice before applying.
+
+The `docs` folder is the page where the owner adds questions, after signing in.
