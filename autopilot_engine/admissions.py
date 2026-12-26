@@ -162,7 +162,7 @@ def titled_dates(lines: list[str]) -> list[Event]:
 def _between(lines: list[str], start: str, stop: str = r"$^") -> list[str]:
     at = next((i for i, line in enumerate(lines) if re.search(start, line, re.I)), None)
     if at is None:
-        raise ValueError(f"no '{start}' on the page")
+        raise ValueError(f"no '{start}' on the page, which begins: {' | '.join(lines[:4])[:160]}")
     rest = lines[at + 1:]
     end = next((i for i, line in enumerate(rest) if re.search(stop, line, re.I)), len(rest))
     return rest[:end]
