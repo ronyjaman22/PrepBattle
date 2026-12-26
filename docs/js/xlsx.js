@@ -52,10 +52,23 @@ function* elements(xml, name) {
   for (const [, attrs, inside] of xml.matchAll(tag)) yield [attributes(attrs ?? ""), inside ?? ""];
 }
 
+const RAISED = { superscript: ["0123456789+-−=()n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ⁿ", "^"], subscript: ["0123456789+-−=()n", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎ₙ", "_"] };
+
+/** x² written with Excel's superscript button must not become x2. */
+function raise(text, where) {
+  const [from, to, mark] = RAISED[where] ?? [];
+  if (!mark || !text.trim()) return text;
+  const west = text.replace(/[০-৯]/g, (d) => "০১২৩৪৫৬৭৮৯".indexOf(d));
+  return [...west].every((c) => from.includes(c)) ? [...west].map((c) => to[from.indexOf(c)]).join("") : mark + text;
+}
+
 /** The text of a cell, whose words may be in several styles. */
 function richText(xml) {
   const seen = xml.replace(/<(?:\w+:)?rPh[\s\S]*?<\/(?:\w+:)?rPh>/g, "");
-  return [...elements(seen, "t")].map(([, t]) => plain(t).replace(/_x000D_/g, "")).join("");
+  const words = (part) => [...elements(part, "t")].map(([, t]) => plain(t).replace(/_x000D_/g, "")).join("");
+  const runs = [...elements(seen, "r")];
+  if (!runs.length) return words(seen);
+  return runs.map(([, run]) => raise(words(run), [...elements(run, "vertAlign")][0]?.[0].val)).join("");
 }
 
 const DATE_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47,

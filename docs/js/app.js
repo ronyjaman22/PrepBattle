@@ -1,6 +1,7 @@
 // The admin page: what there is, adding more by Excel, and what students report.
 import * as api from "./api.js";
 import { confirmDelete, dialog, h, icon, toast } from "./dom.js";
+import { rich } from "./math.js";
 import * as sheets from "./sheets.js";
 
 const { bn, dayBn } = sheets;
@@ -175,7 +176,7 @@ async function homePage() {
 
 const bubbles = (q) =>
   h("ol.options", {}, q.options_json.map((text, i) =>
-    h(i === q.correct_index ? "li.right" : "li", {}, h("i", {}, LETTERS[i]), h("span", {}, text),
+    h(i === q.correct_index ? "li.right" : "li", {}, h("i", {}, LETTERS[i]), h("span", {}, rich(text)),
       i === q.correct_index && h("span.sr", {}, "(সঠিক উত্তর)"))));
 
 async function questionsPage() {
@@ -261,12 +262,24 @@ function questionCard(q) {
   const places = topicsOf(q).map((t) => sheets.topicLabel(t));
   return h("article.card", {},
     h("p.muted.small", {}, places.length ? places.join(" • ") : "কোনো টপিকে যুক্ত নয়, তাই অ্যাপে কোনো বিষয়ে দেখায় না"),
-    h("p.stem", {}, q.stem_bn),
+    h("p.stem", {}, rich(q.stem_bn)),
     bubbles(q),
-    note && h("p.why", {}, note),
+    note && h("p.why", {}, rich(note)),
     h("footer", {},
       h("span.muted.small", {}, dayOf(q.created_at), q.status !== "published" && h("em.tag", {}, "প্রকাশ হয়নি")),
       h("div.actions", {}, edit, remove)));
+}
+
+/** How the text of a field with a formula will look, kept up to date below it. */
+function preview(field) {
+  const box = h("div.preview", { hidden: true });
+  const draw = () => {
+    box.hidden = !field.value.includes("$");
+    box.replaceChildren(...rich(sheets.plainDollars(field.value)));
+  };
+  field.addEventListener("input", draw);
+  draw();
+  return box;
 }
 
 /** Changes the words or the answer of a saved question. Its topics stay. */
@@ -314,10 +327,10 @@ function editQuestion(q, afterwards = () => {}) {
         }
       },
     },
-    h("label", {}, "প্রশ্ন", stem),
+    h("label", {}, "প্রশ্ন", stem, preview(stem)),
     h("fieldset", {}, h("legend", {}, "অপশন, আর যেটা সঠিক সেটার গোল ঘর ভরুন"),
-      options.map((o, i) => h("div.option", {}, h("label.bubble", {}, marks[i], h("i", {}, LETTERS[i])), o))),
-    h("label", {}, "ব্যাখ্যা", why),
+      options.map((o, i) => h("div.option", {}, h("label.bubble", {}, marks[i], h("i", {}, LETTERS[i])), h("div.grow", {}, o, preview(o))))),
+    h("label", {}, "ব্যাখ্যা", why, preview(why)),
     wrong,
     h("div.actions", {}, h("button", { type: "button", onclick: () => close(false) }, "বাতিল"), save))];
   });
@@ -392,7 +405,7 @@ async function reportsPage() {
       }),
     }, icon("check"), "মিটে গেছে");
     return h("article.card", {},
-      h("p.stem", {}, q?.stem_bn ?? (items[0].stem_bn || "প্রশ্নের লেখা আসেনি")),
+      h("p.stem", {}, rich(q?.stem_bn ?? (items[0].stem_bn || "প্রশ্নের লেখা আসেনি"))),
       q && bubbles(q),
       h("ul.reasons", {}, items.slice(0, 20).map((r) => h("li", {}, r.reason_bn, h("small.muted", {}, dayOf(r.created_at))))),
       items.length > 20 && h("p.muted", {}, `আরও ${n(items.length - 20, "টি")} রিপোর্ট আছে।`),
@@ -437,10 +450,11 @@ const KINDS = {
       };
     },
     line: (r) => [
-      h("p.stem", {}, r.stem || "(প্রশ্ন ফাঁকা)"),
+      h("p.stem", {}, rich(r.stem || "(প্রশ্ন ফাঁকা)")),
       r.status !== "error" && [
         bubbles({ options_json: r.options, correct_index: r.correct }),
-        h("p.muted.small", {}, r.topics.map((t) => sheets.topicLabel(t)).join(" • ")),
+        r.explanation && h("p.why", {}, rich(r.explanation)),
+        h("p.muted.small.place", {}, r.topics.map((t) => sheets.topicLabel(t)).join(" • ")),
       ],
     ],
   },

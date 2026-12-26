@@ -90,6 +90,12 @@ main { width: 100%; max-width: 1080px; padding: 30px 34px 80px; }
 .options .right { font-weight: 600; }
 .options .right i, .bubble input:checked + i { background: var(--good); border-color: var(--good); color: #fff; }
 
+.place { margin-top: 12px; }
+math { font-size: 1.15em; }
+math .bold { font-weight: 700; } math .left mtd { text-align: left; }
+.preview { margin-top: 6px; padding: 7px 14px; border-radius: 12px; background: var(--alt); font-weight: 400; white-space: pre-line; }
+code { color: var(--bad); font: 14px/1.5 monospace; }
+
 /* Home */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 12px; }
 .tile { padding: 18px 20px; border: 1px solid var(--line); border-radius: 18px; background: #fff; text-decoration: none; }
@@ -141,6 +147,7 @@ dialog .actions { justify-content: flex-end; margin-top: 6px; }
 .quote { margin-bottom: 8px; font-weight: 600; white-space: pre-line; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } legend { padding: 0; font-weight: 600; }
 .option { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.grow { flex: 1; min-width: 0; }
 .bubble { cursor: pointer; } .bubble i { width: 38px; height: 38px; font-size: 16px; }
 .bubble input { position: absolute; opacity: 0; margin: 0; }
 .bubble input:focus-visible + i { outline: 3px solid var(--pen); outline-offset: 2px; }
