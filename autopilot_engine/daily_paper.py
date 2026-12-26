@@ -38,7 +38,7 @@ SECTIONS = {
     "opinion": "মতামত",
 }
 LANGUAGES = {"bn": "Bangla", "en": "English"}
-KEEP_EDITIONS = 60
+KEEP_EDITIONS = 366  # a year; about 130 KB each
 MIN_STORIES, MIN_FACTS, MIN_WORDS = 15, 12, 8  # stories and facts per language
 MAX_REPORTS = 160  # headlines per language to choose from
 MAX_STORIES = 32
