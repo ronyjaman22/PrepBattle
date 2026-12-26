@@ -1,0 +1,69 @@
+# Refreshes circulars and admission dates every hour and writes one newspaper a day.
+# The paper is written by the first run after 5:00 Bangladesh time. If it fails,
+# yesterday's edition stays up and the next hour tries again.
+# The files go to a separate "feed" branch, which the app reads.
+# scripts/publish_feed_code.py puts this file and the code it runs on GitHub.
+# Needs a repository secret named GEMINI_API_KEY for the newspaper.
+name: Update newspaper and circulars
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: update-feed
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start from the last published files
+        run: |
+          mkdir -p out
+          if git fetch --depth 1 origin feed; then
+            git archive FETCH_HEAD | tar -x -C out
+          else
+            cp -r seed/. out/
+          fi
+      - name: Collect circulars and admission dates
+        run: python -m autopilot_engine.feed_job update-feed --out out
+      - name: Write today's newspaper
+        id: paper
+        if: always()
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::warning::Add the GEMINI_API_KEY secret to publish a daily newspaper."
+          else
+            python -m autopilot_engine.feed_job daily-paper --out out
+          fi
+      - name: Publish to the feed branch
+        if: always() && hashFiles('out/circulars.json') != ''
+        run: |
+          cd out
+          rm -f *.tmp papers/*.tmp
+          git init -q -b feed
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -qm "Update feed"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" feed
+      # GitHub turns a schedule off after 60 quiet days; this starts the count again.
+      - name: Keep the schedule on
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update-feed.yml/enable"
