@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,9 @@ def _tell(report: dict[str, Any]) -> None:
 def update_feed(out: Path) -> int:
     report = update_circulars(out) | update_admissions(out)
     _tell(report)
+    # Published too, so a site that stopped answering can be seen from outside.
+    report["ran_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0 if "circulars" in report else 1
 
 
