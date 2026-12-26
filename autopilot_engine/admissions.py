@@ -330,7 +330,8 @@ def collect_admissions(
                         raise ValueError(f"no date for {', '.join(sorted(missing))}")
                 except Exception as exc:  # one broken site must not stop the rest
                     errors.append(f"{a['id']}: {type(exc).__name__}: {exc}")
-                    return before.get(a["id"])
+                    old = before.get(a["id"])
+                    return old and {**old, "auto": False}  # not kept up to date just now
                 for e in live:  # the page may leave out when applying began
                     twin = next((t for t in typed if t["kind"] == e["kind"] and t["unit"] == e["unit"]), None)
                     if twin and not e["start"] and _day(twin["start"]) <= _day(e["end"]):
