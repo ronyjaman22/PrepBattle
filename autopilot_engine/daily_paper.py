@@ -44,6 +44,8 @@ MAX_REPORTS = 160  # headlines per language to choose from
 MAX_STORIES = 32
 BATCH = 8  # stories written in one request
 PRESS_HOUR = 5  # Bangladesh time; the evening before is fully reported by then
+_COPY_RUN = 9  # this many words in a row from one report, sums and dates aside, count as copying
+ENOUGH = 24  # with this many stories, those turned down are not written again
 PAGE_GAP = 1.0  # seconds between two pages of the same newspaper
 
 Ask = Callable[[str, str], dict[str, Any]]
@@ -64,7 +66,7 @@ You receive the stories chosen for today, each with its reports, as JSON. Use ON
 
 Write every story you receive, in {style}
 Length follows the report: 3 to 6 paragraphs when it is detailed, one paragraph when it only gives a line or two. The first paragraph says what happened, who, where and when. The next ones give the figures, the background and what comes next. Keep every figure, name and date a candidate should know.
-Write in your own words. Never reuse a report's sentence or headline and never quote more than a few words. Spell names exactly as the reports do.
+Write in your own words. Never reuse a report's sentence or headline and never quote more than a few words. A program throws out every story that has {run} words in a row the same as in a report, lists of places and long titles included; only sums and dates are not counted. So never go through a report sentence by sentence: take the facts, then build new sentences with another order, another verb, and long sentences split or joined. Spell names exactly as the reports do.
 If something is a claim, a plan or an opinion, say whose it is. A bill is not a law, a proposal is not a decision and "may" is not "will". A headline never says more than the report does. Say which month or year a figure is from. A story in the "opinion" section says which newspaper or writer argues what.
 Return JSON:
 {{
@@ -79,17 +81,23 @@ _WORDS_SHAPE = """,
 WRITER_PROMPTS = {
     "bn": _WRITER.format(
         language="Bangla",
+        run=_COPY_RUN,
         style="simple, correct, standard Bangla as a good Bangla daily would print it.",
         words="",
     ),
     "en": _WRITER.format(
         language="English",
+        run=_COPY_RUN,
         style="the plain, precise newspaper English of a quality daily such as The Daily Star, with British spelling.",
         words=_WORDS_SHAPE,
     )
     + """
 Also give 4 to 6 words from these reports that are common in BCS, bank and admission tests; skip easy words and names. Where it reads naturally, use these words in your stories.""",
 }
+
+REWRITER_NOTE = """
+
+These stories were written once and turned down. Each comes with its "draft" and the "problem" found in it. Write each one again under the same id, so that the problem is gone: where wording was copied, say that part, and the sentences around it, in a new way; where a number, name or claim is not in the reports, leave it out."""
 
 REVIEWER_PROMPT = """You are a strict fact checker. You receive newspaper reports and items written from them.
 An item passes only if EVERY claim in it (who, what, number, date, place, cause) is stated in the reports it cites, claims and opinions are given to the right person, and the answer to a fact is unambiguous.
@@ -109,7 +117,16 @@ _NUMBER_WORDS = {
     "10": ("ten", "tenth", "দশ", "দশম"), "11": ("eleven", "এগারো", "একাদশ"), "12": ("twelve", "বারো", "দ্বাদশ"),
 }
 _WORD_RE = re.compile(r"[A-Za-z]+(?:['’-][A-Za-z]+)*|[\u0980-\u09ff]+|\d+")
-_COPY_RUN = 9  # this many words in a row from one report counts as copying
+
+
+# Sums and dates can only be written one way, so they do not count as wording.
+_AMOUNTS = set(
+    fold(
+        "হাজার লাখ লক্ষ কোটি দশমিক শতাংশ টাকা টাকার ডলার ডলারের সাল সালে সালের জানুয়ারি ফেব্রুয়ারি মার্চ এপ্রিল মে জুন জুলাই "
+        "আগস্ট সেপ্টেম্বর অক্টোবর নভেম্বর ডিসেম্বর thousand million billion trillion lakh crore percent point tk taka dollars "
+        "january february march april june july august september october november december"
+    ).split()
+)
 
 
 def _numbers(text: str) -> set[str]:
@@ -136,8 +153,16 @@ def _words(text: str) -> list[str]:
 def _copied(text: str, report: str) -> str:
     """The first run of words taken from the report, or an empty string."""
     own, theirs = _words(text), f" {' '.join(_words(report))} "
-    runs = (" ".join(own[i : i + _COPY_RUN]) for i in range(len(own) - _COPY_RUN + 1))
-    return next((run for run in runs if f" {run} " in theirs), "")
+    for i in range(len(own)):
+        run, counted = "", 0
+        for word in own[i:]:
+            run = f"{run} {word}".strip()
+            if f" {run} " not in theirs:
+                break
+            counted += not (word.isdecimal() or word in _AMOUNTS)
+            if counted == _COPY_RUN:
+                return run
+    return ""
 
 
 def _names(text: str) -> set[str]:
@@ -165,6 +190,8 @@ def problems(texts: list[str], reports: list[dict[str, Any]], today: date) -> li
     source = "\n".join(f"{r['title']}\n{r['text']}" for r in reports)
     # Reports say "3 January" without a year; near New Year that is next year's.
     years = {str((today + timedelta(days=d)).year) for d in (-60, 0, 60)}
+    if re.search(r"\blast year\b|গত বছর|গেল বছর", source, re.I):
+        years.add(str(today.year - 1))
     allowed = _numbers(source) | _word_numbers(source) | years
     for text in texts:
         extra = (_numbers(text) | _word_numbers(text)) - allowed
@@ -330,39 +357,61 @@ def write(lang: str, reports: dict[str, dict[str, Any]], ask: Ask, today: date, 
     for p in ask(CHOOSER_PROMPT, json.dumps({"date": today.isoformat(), "reports": pack}, ensure_ascii=False)).get("stories", []):
         refs = [r for r in p.get("reports", []) if r in own][:4]
         if refs and p.get("section") in SECTIONS:
-            picks.append({"section": p["section"], "reports": refs})
+            picks.append({"section": p["section"], "refs": refs})
     picks = picks[:MAX_STORIES]
-    read_in_full([own[r] for r in dict.fromkeys(r for p in picks for r in p["reports"])], get)
+    read_in_full([own[r] for r in dict.fromkeys(r for p in picks for r in p["refs"])], get)
 
     edition: dict[str, Any] = {"stories": [], "facts": [], "words": []}
     cut: list[str] = []
     used = set(used_words)
-    for n in range(0, len(picks), BATCH):
-        batch = picks[n : n + BATCH]
-        given = [{"section": p["section"], "reports": {r: {f: own[r][f] for f in ("source", "title", "text")} for r in p["reports"]}} for p in batch]
+    refused: list[dict[str, Any]] = []
+
+    def given(section: str, refs: list[str]) -> dict[str, Any]:
+        return {"section": section, "reports": {r: {f: own[r][f] for f in ("source", "title", "text")} for r in refs}}
+
+    def press(name: str, prompt: str, stories: list[dict[str, Any]]) -> None:
+        """Have some stories written, and add those that hold up to the edition."""
         try:
-            draft = ask(WRITER_PROMPTS[lang], json.dumps({"date": today.isoformat(), "stories": given}, ensure_ascii=False))
+            draft = ask(prompt, json.dumps({"date": today.isoformat(), "stories": stories}, ensure_ascii=False))
             for item in draft.get("stories", []):
-                item["id"] = f"{lang}{n}-{item.get('id')}"
+                item["id"] = f"{name}-{item.get('id')}"
             for item in draft.get("facts", []):
-                item["story"] = f"{lang}{n}-{item.get('story')}"
+                item["story"] = f"{name}-{item.get('story')}"
             clean, gone = check(draft, own, today, lang, used)
-            clean, more = review(clean, own, ask)
+            clean, more = review(clean, own, ask) if any(clean.values()) else (clean, [])
         except (RuntimeError, ValueError, OSError) as exc:  # One bad batch must not stop the press.
-            cut.append(f"{lang} batch {n // BATCH + 1}: {exc}")
-            continue
-        cut += gone + more
-        used |= {w["word"].lower() for w in clean["words"]}
+            cut.append(f"{name}: {exc}")
+            return
+        cut.extend(gone + more)
+        used.update(w["word"].lower() for w in clean["words"])
         for key, items in clean.items():
             edition[key] += items
+        for story in draft.get("stories", []):
+            why = [c for c in gone + more if c.startswith((f"story {story['id']}: ", f"reviewer cut {story['id']}: "))]
+            refs = [r for r in story.get("sources", []) if r in own]
+            if why and refs and story.get("section") in SECTIONS:
+                old = {"title": story.get("title"), "body": story.get("body")}
+                refused.append({"id": story["id"], **given(story["section"], refs), "draft": old, "problem": why[0]})
+
+    for n in range(0, len(picks), BATCH):
+        press(f"{lang}{n}", WRITER_PROMPTS[lang], [given(**p) for p in picks[n : n + BATCH]])
+    if len(edition["stories"]) < ENOUGH:
+        again, refused = refused, []
+        for n in range(0, len(again), BATCH):
+            press(f"{lang}-again{n}", WRITER_PROMPTS[lang] + REWRITER_NOTE, again[n : n + BATCH])
     return edition, cut
+
+
+def thin(lang: str, edition: dict[str, Any]) -> str:
+    """What is wrong with an edition too small to print, or an empty string."""
+    n = {k: len(edition[k]) for k in ("stories", "facts", "words")}
+    if n["stories"] < MIN_STORIES or n["facts"] < MIN_FACTS or (lang == "en" and n["words"] < MIN_WORDS):
+        return f"{LANGUAGES[lang]} edition too thin to publish: {n}"
+    return ""
 
 
 def publish(paper: dict[str, dict[str, Any]], reports: dict[str, dict[str, Any]], out_dir: Path, day: date, now: datetime) -> Path:
     for lang, edition in paper.items():
-        n = {k: len(edition[k]) for k in ("stories", "facts", "words")}
-        if n["stories"] < MIN_STORIES or n["facts"] < MIN_FACTS or (lang == "en" and n["words"] < MIN_WORDS):
-            raise ValueError(f"{LANGUAGES[lang]} edition too thin to publish: {n}")
         for story in edition["stories"]:
             seen: dict[str, dict[str, str]] = {}
             for ref in story["sources"]:
@@ -418,9 +467,9 @@ def make_edition(
         else:
             paper[lang], gone = check(drafts[lang], reports, day, lang, used)
         cut += gone
+        # Before the other language is written: requests to Gemini are few.
+        if problem := thin(lang, paper[lang]):
+            raise ValueError(f"{problem}. Cut: {cut}")
     counts = {lang: {k: len(v) for k, v in e.items()} for lang, e in paper.items()}
-    try:
-        path = publish(paper, reports, out_dir, day, now)
-    except ValueError as exc:
-        raise ValueError(f"{exc}. Cut: {cut}") from exc
+    path = publish(paper, reports, out_dir, day, now)
     return {"ok": True, "date": day.isoformat(), "file": str(path), **counts, "cut": cut, "errors": errors}

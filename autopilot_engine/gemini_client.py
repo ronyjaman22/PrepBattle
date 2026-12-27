@@ -91,6 +91,7 @@ class GeminiAutopilotClient:
     def __init__(self, config: AutopilotConfig) -> None:
         self.config = config
         self._last_call_ts = 0.0
+        self._spent: set[str] = set()  # models whose free requests of the day are used up
         self._solved: dict[str, tuple[int, float, str]] = {}
 
     def _pace(self) -> None:
@@ -117,6 +118,8 @@ class GeminiAutopilotClient:
         started = time.monotonic()
         problem = ""
         for model in models * 2:
+            if model in self._spent:
+                continue
             if time.monotonic() - started > timeout * 2.5:
                 break
             self._pace()
@@ -136,14 +139,16 @@ class GeminiAutopilotClient:
                 GeminiAutopilotClient._model = model
                 return result
             except urllib.error.HTTPError as exc:
-                problem = f"HTTP {exc.code}: {exc.read().decode('utf-8', errors='ignore')[:400]}"
+                problem = f"HTTP {exc.code}: {exc.read().decode('utf-8', errors='ignore')[:2000]}"
+                if exc.code == 429 and "PerDay" in problem:
+                    self._spent.add(model)
                 if exc.code not in (404, 429, 500, 503, 504):
                     raise RuntimeError(f"Gemini API {problem}") from exc
             except (TimeoutError, urllib.error.URLError) as exc:
                 problem = f"no answer: {exc}"
             except (KeyError, IndexError, json.JSONDecodeError):
                 problem = "the reply was empty or cut short"
-        raise RuntimeError(f"Gemini API failed on every model, last {problem}")
+        raise RuntimeError(f"Gemini API failed on every model, last {problem[:400]}")
 
     def ask(self, instruction: str, text: str) -> dict[str, Any]:
         """One long question with a JSON answer, used by the daily paper."""

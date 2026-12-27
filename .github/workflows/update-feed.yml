@@ -1,6 +1,7 @@
-# Refreshes circulars and admission dates every hour and writes one newspaper a day.
+# Refreshes circulars and admission dates about every hour and writes one newspaper a day.
 # The paper is written by the first run after 5:00 Bangladesh time. If it fails,
-# yesterday's edition stays up and the next hour tries again.
+# yesterday's edition stays up and the next run tries again,
+# five times a day at most. GitHub leaves out many timed runs, so two are asked for.
 # The files go to a separate "feed" branch, which the app reads.
 # scripts/publish_feed_code.py puts this file and the code it runs on GitHub.
 # Needs a repository secret named GEMINI_API_KEY for the newspaper.
@@ -8,7 +9,7 @@ name: Update newspaper and circulars
 
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "13,43 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -23,7 +24,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

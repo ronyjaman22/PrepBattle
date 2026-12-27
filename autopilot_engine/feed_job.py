@@ -17,8 +17,11 @@ from typing import Any
 from .admissions import update_admissions
 from .config import AutopilotConfig
 from .daily_paper import make_edition
-from .feeds import update_circulars
+from .feeds import BD_TIME, update_circulars
 from .gemini_client import GeminiAutopilotClient
+
+
+MAX_TRIES = 5  # papers written in vain in one day; each costs a share of the Gemini quota
 
 
 def _tell(report: dict[str, Any]) -> None:
@@ -52,19 +55,27 @@ def update_feed(out: Path) -> int:
 def daily_paper(out: Path, force: bool = False) -> int:
     config = AutopilotConfig.from_env()
     ask = GeminiAutopilotClient(config).ask if config.gemini_api_key else None
-    try:
-        report = make_edition(out, ask, force=force)
-    except (RuntimeError, ValueError, OSError) as exc:
-        report = {"ok": False, "error": str(exc)}
+    path = out / "report.json"
+    whole = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    today = datetime.now(BD_TIME).date().isoformat()
+    note = out / "tries.json"
+    tries = json.loads(note.read_text(encoding="utf-8")).get(today, 0) if note.exists() else 0
+    if tries >= MAX_TRIES and not force:
+        report = {"ok": True, "date": today, "skipped": f"given up for today after {tries} tries"}
+    else:
+        try:
+            report = make_edition(out, ask, force=force)
+        except (RuntimeError, ValueError, OSError) as exc:
+            report = {"ok": False, "error": str(exc)}
+            if "Gemini API" not in str(exc):  # a busy or refused request costs nothing
+                note.write_text(json.dumps({today: tries + 1}), encoding="utf-8")
     _tell(report)
     # Joins the report of update_feed. That file is public, so the key is kept out.
     public = {k: report[k] for k in ("ok", "date", "skipped", "error") if k in report}
     if config.gemini_api_key:
         public["key"] = _key_state(config)
         if "error" in public:
-            public["error"] = public["error"].replace(config.gemini_api_key, "***")[:400]
-    path = out / "report.json"
-    whole = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            public["error"] = public["error"].replace(config.gemini_api_key, "***")[:1500]
     path.write_text(json.dumps(whole | {"paper": public}, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0 if report["ok"] else 1
 
