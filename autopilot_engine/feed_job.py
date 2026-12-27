@@ -76,6 +76,11 @@ def daily_paper(out: Path, force: bool = False) -> int:
         public["key"] = _key_state(config)
         if "error" in public:
             public["error"] = public["error"].replace(config.gemini_api_key, "***")[:1500]
+    if "file" in report:
+        # Kept until the next paper: how many reports each newspaper gave, and which feeds did not answer.
+        made = {k: report[k] for k in ("date", "bn", "en", "papers", "errors") if k in report}
+        made["cut"] = len(report.get("cut", []))
+        (out / "paper_report.json").write_text(json.dumps(made, ensure_ascii=False, indent=2), encoding="utf-8")
     path.write_text(json.dumps(whole | {"paper": public}, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0 if report["ok"] else 1
 

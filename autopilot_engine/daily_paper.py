@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -472,4 +473,4 @@ def make_edition(
             raise ValueError(f"{problem}. Cut: {cut}")
     counts = {lang: {k: len(v) for k, v in e.items()} for lang, e in paper.items()}
     path = publish(paper, reports, out_dir, day, now)
-    return {"ok": True, "date": day.isoformat(), "file": str(path), **counts, "cut": cut, "errors": errors}
+    return {"ok": True, "date": day.isoformat(), "file": str(path), **counts, "papers": dict(Counter(r["source_id"] for r in reports.values() if "source_id" in r)), "cut": cut, "errors": errors}
