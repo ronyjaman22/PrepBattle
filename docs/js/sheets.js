@@ -18,8 +18,8 @@ export const fold = (text) =>
 
 const oneSpace = (s) => s.replace(/\s+/g, " ");
 
-async function hash(kind, text) {
-  const bytes = new Uint8Array(await crypto.subtle.digest(kind, new TextEncoder().encode(text)));
+async function hash(kind, what) {
+  const bytes = new Uint8Array(await crypto.subtle.digest(kind, typeof what === "string" ? new TextEncoder().encode(what) : what));
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -31,9 +31,19 @@ function byCodePoint(a, b) {
   return x.length - y.length;
 }
 
-/** What makes a question the same one: its text and its options, in any order. */
-export const questionKey = (stem, options) =>
-  hash("SHA-256", [fold(stem), ...options.map(fold).sort(byCodePoint)].join("\x1f"));
+/**
+ * What makes a question the same one: its text and its options, in any order.
+ * Many with a picture read alike ("Which figure comes next?"), so for those
+ * the exams they were in, [drawnFor], count too.
+ */
+export const questionKey = (stem, options, drawnFor = null) =>
+  hash("SHA-256", [fold(stem), ...options.map(fold).sort(byCodePoint), ...(drawnFor ? ["ছবি", ...drawnFor.map(fold).sort(byCodePoint)] : [])].join("\x1f"));
+
+const PICTURES = [["image/png", "89504e47"], ["image/jpeg", "ffd8ff"], ["image/gif", "47494638"], ["image/webp", "52494646"], ["image/bmp", "424d"]];
+export const pictureType = (bytes) => {
+  const start = [...(bytes ?? []).slice(0, 4)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return PICTURES.find(([, mark]) => start.startsWith(mark))?.[0] ?? "";
+};
 
 /** Money written with $ is not a formula, so those signs are escaped. */
 export function plainDollars(text) {
@@ -51,6 +61,7 @@ const OLD_FONT = "লেখাটা বিজয়ের পুরোনো �
 function textOf(cell) {
   switch (cell?.kind) {
     case undefined:
+    case "picture":
       return ["", ""];
     case "date":
       return ["", "এক্সেল লেখাটাকে তারিখ বানিয়ে ফেলেছে, ঘরটা Text করে আবার লিখুন"];
@@ -94,7 +105,7 @@ async function tableRows(name, bytes, columns, knownBy, words) {
   const keys = new Map(Object.entries(columns).map(([key, [title]]) => [fold(title), key]));
   const out = [];
   let seen = false;
-  for (const { name: sheet, rows } of await sheetsOf(name, bytes)) {
+  for (const { name: sheet, rows, pictures = [] } of await sheetsOf(name, bytes)) {
     let found = null;
     const at = rows.slice(0, 10).findIndex((cells) => {
       found = {};
@@ -110,10 +121,14 @@ async function tableRows(name, bytes, columns, knownBy, words) {
     if (missing.length) {
       throw new SheetError(`“${sheet}” শিটে এই কলাম নেই: ${missing.map(([, [title]]) => title).join(", ")}`);
     }
-    rows.slice(at + 1).forEach((line, i) => {
+    const over = words.pictures ? pictures : [];
+    const last = Math.max(rows.length, ...over.map((p) => p.row + 1));
+    for (let i = 0; i < last; i++) {
+      const line = i > at ? (rows[i] ?? []) : [];
       const cells = Object.fromEntries(Object.keys(columns).map((k) => [k, line[found[k]] ?? null]));
-      if (!Object.values(cells).every(isBlank)) out.push({ sheet, number: at + 2 + i, cells });
-    });
+      const own = [...over.filter((p) => p.row === i), ...line.filter((c) => c?.kind === "picture").map((c) => c.value)];
+      if (own.length || !Object.values(cells).every(isBlank)) out.push({ sheet, number: i + 1, cells, pictures: own });
+    }
   }
   if (!seen) throw new SheetError(words.noHeader);
   if (!out.length) throw new SheetError(words.empty);
@@ -154,6 +169,7 @@ const QUESTION = {
   mnemonic: ["মনে রাখার কৌশল", false],
   difficulty: ["কঠিনতা", false],
   tags: ["কোন পরীক্ষায় এসেছে", false],
+  picture: ["ছবি", false],
 };
 const LEVELS = { "সহজ": "easy", "মাঝারি": "medium", "কঠিন": "hard", easy: "easy", medium: "medium", hard: "hard" };
 export const topicLabel = (t) => [t.exam, t.subject, t.title].join(" › ");
@@ -190,10 +206,20 @@ function findAnswer(text, options) {
   return [null, `সঠিক উত্তর “${text}” বোঝা যায়নি, ক, খ, গ বা ঘ লিখুন`];
 }
 
-function questionRow({ sheet, number, cells }, topics) {
+function questionRow({ sheet, number, cells, pictures }, topics) {
   const errors = [];
   const got = takeText(cells, QUESTION, errors);
-  checkBlanks(got, QUESTION, errors);
+  const alone = pictures.length && Object.values(cells).every((c) => isBlank(c) || c.kind === "picture");
+  // The options are in the picture itself.
+  if (pictures.length && ![got.a, got.b, got.c, got.d].some(Boolean)) {
+    [got.a, got.b, got.c, got.d] = [...LETTERS].map((l) => `চিত্র ${l}`);
+  }
+  if (alone) errors.push("এই সারিতে ছবি আছে, কিন্তু প্রশ্ন নেই। ছবিটা টেনে তার প্রশ্নের সারিতে বসান");
+  else checkBlanks(got, QUESTION, errors);
+  if (got.picture) errors.push("ছবির ঘরে লেখা আছে, লেখা মুছে ছবিটাই বসান");
+  if (pictures.length > 1) errors.push("এক সারিতে একটাই ছবি দেওয়া যায়, সবগুলো মিলিয়ে একটা ছবি বানিয়ে বসান");
+  else if (pictures.length && !pictures[0].bytes) errors.push("এক্সেলে আঁকা নকশা অ্যাপে আসে না, স্ক্রিনশট নিয়ে ছবি হিসেবে বসান");
+  else if (pictures.length && !pictureType(pictures[0].bytes)) errors.push("এই ধরনের ছবি নেওয়া যায় না, স্ক্রিনশট নিয়ে বসান");
   const row = {
     sheet,
     row: number,
@@ -202,6 +228,7 @@ function questionRow({ sheet, number, cells }, topics) {
     stem: plainDollars(got.stem),
     options: [got.a, got.b, got.c, got.d].map(plainDollars),
     correct: null,
+    picture: pictures[0] ?? null,
     topics: [],
     mnemonic: plainDollars(got.mnemonic),
     tags: got.tags.split(/[,;\n]/).map((t) => t.trim()).filter(Boolean),
@@ -233,6 +260,7 @@ export async function readQuestions(name, bytes, topics) {
     empty: "ফাইলে কোনো প্রশ্ন নেই। “প্রশ্ন” শিটে লিখে সেভ করে আবার দিন।",
     unit: "প্রশ্ন",
     most: 2000,
+    pictures: true,
   });
   // The same question under another topic belongs to both; any other repeat
   // is a mistake.
@@ -242,7 +270,8 @@ export async function readQuestions(name, bytes, topics) {
     const row = questionRow(line, topics);
     out.push(row);
     if (row.status === "error") continue;
-    row.key = await questionKey(row.stem, row.options);
+    row.key = await questionKey(row.stem, row.options, row.picture && row.tags);
+    if (row.picture) await keepPicture(row, row.picture.bytes, pictureType(row.picture.bytes));
     const seen = first.get(row.key);
     if (!seen) {
       first.set(row.key, row);
@@ -259,13 +288,24 @@ export async function readQuestions(name, bytes, topics) {
   return out;
 }
 
+/** Gives [row] the picture as it will be stored. Its id stays that of the one in the file. */
+export async function keepPicture(row, bytes, type) {
+  row.picture.id ??= (await hash("SHA-256", (await hash("SHA-256", bytes)) + row.picture.crop.join())).slice(0, 16);
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  row.picture.src = `data:${type};base64,${btoa(text)}`;
+}
+
 /** A question as the database keeps it. */
 export const questionRecord = (q) => ({
   stem_bn: q.stem,
   stem_hash: q.key,
   options_json: q.options,
   correct_index: q.correct,
-  explanation_360: { core_bn: q.explanation, option_notes: [], mnemonic_bn: q.mnemonic, source_ref: "" },
+  explanation_360: {
+    core_bn: q.explanation, option_notes: [], mnemonic_bn: q.mnemonic, source_ref: "",
+    ...(q.picture && { picture: q.picture.src, picture_id: q.picture.id }),
+  },
   difficulty: q.difficulty,
   past_exam_tags: q.tags,
   has_latex: [q.stem, q.explanation, ...q.options].join(" ").replaceAll("\\$", "").includes("$"),
@@ -287,10 +327,11 @@ export function compareQuestions(rows, saved) {
     const links = new Set((had.question_topic_map ?? []).map((m) => m.node_id));
     const unchanged =
       ["stem_bn", "options_json", "correct_index", "difficulty", "status"].every((k) => same(now[k], had[k])) &&
-      ["core_bn", "mnemonic_bn"].every((k) => now.explanation_360[k] === (note[k] || "")) &&
+      ["core_bn", "mnemonic_bn", "picture_id"].every((k) => (now.explanation_360[k] ?? "") === (note[k] || "")) &&
       same(now.past_exam_tags, had.past_exam_tags ?? []) &&
       row.topics.every((t) => links.has(t.id));
     row.status = unchanged ? "same" : "update";
+    row.otherPicture = !!row.picture && row.picture.id !== note.picture_id;
   }
 }
 

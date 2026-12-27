@@ -31,18 +31,18 @@
  ],
  "topics": [
   {
-   "id": "bcs_bd_liberation",
+   "id": "bcs_bn_ancient",
    "track": "bcs",
    "exam": "BCS",
-   "subject": "বাংলাদেশ বিষয়াবলি",
-   "title": "মুক্তিযুদ্ধ ও ভাষা আন্দোলন"
+   "subject": "বাংলা ভাষা ও সাহিত্য",
+   "title": "প্রাচীন ও মধ্যযুগের সাহিত্য"
   },
   {
-   "id": "bcs_bd_constitution",
+   "id": "bcs_bn_modern",
    "track": "bcs",
    "exam": "BCS",
-   "subject": "বাংলাদেশ বিষয়াবলি",
-   "title": "বাংলাদেশের সংবিধান ও অনুচ্ছেদ"
+   "subject": "বাংলা ভাষা ও সাহিত্য",
+   "title": "আধুনিক যুগের সাহিত্য"
   },
   {
    "id": "bcs_bn_rabindranath",
@@ -52,18 +52,11 @@
    "title": "রবীন্দ্রনাথ ঠাকুর ও কাজী নজরুল"
   },
   {
-   "id": "bcs_en_preposition",
+   "id": "bcs_bn_grammar",
    "track": "bcs",
    "exam": "BCS",
-   "subject": "English",
-   "title": "Preposition ও Right Form of Verbs"
-  },
-  {
-   "id": "bcs_math_percentage",
-   "track": "bcs",
-   "exam": "BCS",
-   "subject": "গাণিতিক যুক্তি",
-   "title": "শতকরা, লাভ-ক্ষতি ও সুদকষা"
+   "subject": "বাংলা ভাষা ও সাহিত্য",
+   "title": "ধ্বনি, শব্দ, পদ, কারক ও বাক্য"
   },
   {
    "id": "bcs_bn_somas",
@@ -73,18 +66,32 @@
    "title": "সমাস, সন্ধি ও প্রকৃতি-প্রত্যয়"
   },
   {
-   "id": "bcs_intl_un",
+   "id": "bcs_bn_vocab",
    "track": "bcs",
    "exam": "BCS",
-   "subject": "আন্তর্জাতিক বিষয়াবলি",
-   "title": "জাতিসংঘ ও আন্তর্জাতিক সংস্থা"
+   "subject": "বাংলা ভাষা ও সাহিত্য",
+   "title": "বানান, সমার্থক-বিপরীত শব্দ ও বাগধারা"
   },
   {
-   "id": "bcs_ict_basics",
+   "id": "bcs_en_grammar",
    "track": "bcs",
    "exam": "BCS",
-   "subject": "বিজ্ঞান ও আইসিটি",
-   "title": "কম্পিউটার, নেটওয়ার্ক ও সংখ্যা পদ্ধতি"
+   "subject": "English",
+   "title": "Parts of Speech, Clause ও Sentence"
+  },
+  {
+   "id": "bcs_en_preposition",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "English",
+   "title": "Preposition ও Right Form of Verbs"
+  },
+  {
+   "id": "bcs_en_vocab",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "English",
+   "title": "Vocabulary, Spelling ও Idioms"
   },
   {
    "id": "bcs_en_lit",
@@ -92,6 +99,167 @@
    "exam": "BCS",
    "subject": "English",
    "title": "English Literature Classics"
+  },
+  {
+   "id": "bcs_bd_history",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "বাংলাদেশ বিষয়াবলি",
+   "title": "প্রাচীন বাংলা থেকে ব্রিটিশ আমল"
+  },
+  {
+   "id": "bcs_bd_liberation",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "বাংলাদেশ বিষয়াবলি",
+   "title": "মুক্তিযুদ্ধ ও ভাষা আন্দোলন"
+  },
+  {
+   "id": "bcs_bd_constitution",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "বাংলাদেশ বিষয়াবলি",
+   "title": "বাংলাদেশের সংবিধান ও অনুচ্ছেদ"
+  },
+  {
+   "id": "bcs_bd_govt",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "বাংলাদেশ বিষয়াবলি",
+   "title": "সরকার, রাজনীতি ও প্রশাসন"
+  },
+  {
+   "id": "bcs_bd_economy",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "বাংলাদেশ বিষয়াবলি",
+   "title": "অর্থনীতি, কৃষি, শিল্প ও বাণিজ্য"
+  },
+  {
+   "id": "bcs_bd_people",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "বাংলাদেশ বিষয়াবলি",
+   "title": "জনসংখ্যা, সংস্কৃতি ও জাতীয় অর্জন"
+  },
+  {
+   "id": "bcs_intl_un",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "আন্তর্জাতিক বিষয়াবলি",
+   "title": "জাতিসংঘ ও আন্তর্জাতিক সংস্থা"
+  },
+  {
+   "id": "bcs_intl_history",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "আন্তর্জাতিক বিষয়াবলি",
+   "title": "বিশ্ব ইতিহাস, যুদ্ধ ও চুক্তি"
+  },
+  {
+   "id": "bcs_intl_world",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "আন্তর্জাতিক বিষয়াবলি",
+   "title": "দেশ, রাজনীতি ও চলমান বিশ্ব"
+  },
+  {
+   "id": "bcs_geo_world",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "ভূগোল, পরিবেশ ও দুর্যোগ ব্যবস্থাপনা",
+   "title": "বাংলাদেশ ও বিশ্বের ভূগোল"
+  },
+  {
+   "id": "bcs_geo_disaster",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "ভূগোল, পরিবেশ ও দুর্যোগ ব্যবস্থাপনা",
+   "title": "পরিবেশ, জলবায়ু ও দুর্যোগ"
+  },
+  {
+   "id": "bcs_sci_physical",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "সাধারণ বিজ্ঞান",
+   "title": "পদার্থ, রসায়ন ও আধুনিক বিজ্ঞান"
+  },
+  {
+   "id": "bcs_sci_life",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "সাধারণ বিজ্ঞান",
+   "title": "জীববিজ্ঞান, খাদ্য ও স্বাস্থ্য"
+  },
+  {
+   "id": "bcs_ict_basics",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "কম্পিউটার ও তথ্যপ্রযুক্তি",
+   "title": "কম্পিউটার, নেটওয়ার্ক ও সংখ্যা পদ্ধতি"
+  },
+  {
+   "id": "bcs_ict_software",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "কম্পিউটার ও তথ্যপ্রযুক্তি",
+   "title": "সফটওয়্যার, ডাটাবেস, ইন্টারনেট ও নিরাপত্তা"
+  },
+  {
+   "id": "bcs_math_arithmetic",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "গাণিতিক যুক্তি",
+   "title": "সংখ্যা, গড়, অনুপাত ও ল.সা.গু"
+  },
+  {
+   "id": "bcs_math_percentage",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "গাণিতিক যুক্তি",
+   "title": "শতকরা, লাভ-ক্ষতি ও সুদকষা"
+  },
+  {
+   "id": "bcs_math_algebra",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "গাণিতিক যুক্তি",
+   "title": "বীজগণিত, অসমতা, সূচক ও লগারিদম"
+  },
+  {
+   "id": "bcs_math_sets",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "গাণিতিক যুক্তি",
+   "title": "সেট, ধারা, বিন্যাস-সমাবেশ ও সম্ভাবনা"
+  },
+  {
+   "id": "bcs_math_geometry",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "গাণিতিক যুক্তি",
+   "title": "জ্যামিতি, ত্রিকোণমিতি ও পরিমিতি"
+  },
+  {
+   "id": "bcs_iq_verbal",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "মানসিক দক্ষতা",
+   "title": "ভাষাগত ও বিমূর্ত যুক্তি"
+  },
+  {
+   "id": "bcs_iq_numeric",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "মানসিক দক্ষতা",
+   "title": "সংখ্যা, স্থানাঙ্ক ও যান্ত্রিক দক্ষতা"
+  },
+  {
+   "id": "bcs_ethics",
+   "track": "bcs",
+   "exam": "BCS",
+   "subject": "নৈতিকতা, মূল্যবোধ ও সুশাসন",
+   "title": "নৈতিকতা, মূল্যবোধ ও সুশাসন"
   },
   {
    "id": "pri_gk_liberation",
@@ -332,171 +500,5 @@
    "title": "বাংলা সাহিত্য ও মুক্তিযুদ্ধ"
   }
  ],
- "builtIn": [
-  [
-   "bcs_bd_liberation",
-   "pri_gk_liberation",
-   "govt_gk",
-   "adm_gk",
-   "ssc_bn_en_bgs"
-  ],
-  [
-   "bcs_bd_constitution",
-   "pri_gk_liberation",
-   "govt_gk"
-  ],
-  [
-   "bcs_bd_liberation",
-   "pri_gk_liberation",
-   "govt_gk",
-   "ssc_bn_en_bgs",
-   "adm_gk"
-  ],
-  [
-   "bcs_bd_constitution",
-   "pri_gk_liberation",
-   "govt_gk"
-  ],
-  [
-   "bcs_bn_rabindranath",
-   "pri_bn_grammar",
-   "govt_bangla",
-   "ssc_bn_en_bgs",
-   "adm_bangla"
-  ],
-  [
-   "bcs_bn_rabindranath",
-   "pri_bn_grammar",
-   "govt_bangla"
-  ],
-  [
-   "bcs_bn_somas",
-   "pri_bn_grammar",
-   "govt_bangla"
-  ],
-  [
-   "bcs_bn_somas",
-   "pri_bn_grammar",
-   "govt_bangla"
-  ],
-  [
-   "bcs_en_preposition",
-   "pri_en_correction",
-   "bank_en_rc",
-   "govt_english",
-   "adm_gk_eng"
-  ],
-  [
-   "bcs_en_preposition",
-   "pri_en_correction",
-   "bank_en_rc",
-   "govt_english",
-   "adm_gk_eng"
-  ],
-  [
-   "bcs_en_lit",
-   "bank_en_rc",
-   "adm_gk_eng"
-  ],
-  [
-   "bcs_en_lit",
-   "bank_en_rc",
-   "adm_gk_eng"
-  ],
-  [
-   "bcs_math_percentage",
-   "pri_math_arithmetic",
-   "bank_math_word",
-   "govt_math",
-   "ssc_math_trig"
-  ],
-  [
-   "bcs_math_percentage",
-   "pri_math_arithmetic",
-   "govt_math",
-   "ssc_math_trig",
-   "adm_math"
-  ],
-  [
-   "ssc_math_trig",
-   "hsc_math",
-   "adm_math"
-  ],
-  [
-   "hsc_math",
-   "adm_math"
-  ],
-  [
-   "hsc_math",
-   "adm_math"
-  ],
-  [
-   "hsc_phy_mechanics",
-   "adm_phy_vector"
-  ],
-  [
-   "ssc_phy",
-   "hsc_phy_mechanics",
-   "adm_phy_vector"
-  ],
-  [
-   "ssc_chem",
-   "hsc_chem",
-   "adm_chem"
-  ],
-  [
-   "adm_bio_cell",
-   "hsc_bio",
-   "ssc_bio"
-  ],
-  [
-   "hsc_ict_number",
-   "ssc_ict",
-   "bcs_ict_basics",
-   "bank_it_security"
-  ],
-  [
-   "hsc_ict_number",
-   "bcs_ict_basics",
-   "bank_it_security"
-  ],
-  [
-   "bcs_intl_un",
-   "bank_gk_economy",
-   "govt_gk"
-  ],
-  [
-   "bank_gk_economy",
-   "bcs_bd_constitution",
-   "govt_gk"
-  ],
-  [
-   "bank_math_word",
-   "bcs_math_percentage",
-   "pri_math_arithmetic",
-   "ssc_phy"
-  ],
-  [
-   "adm_bio_cell",
-   "hsc_bio",
-   "ssc_bio"
-  ],
-  [
-   "bcs_math_percentage",
-   "pri_math_arithmetic",
-   "govt_math",
-   "ssc_math_trig"
-  ],
-  [
-   "bank_math_word",
-   "bcs_math_percentage",
-   "pri_math_arithmetic",
-   "govt_math"
-  ],
-  [
-   "bcs_bd_constitution",
-   "pri_gk_liberation",
-   "govt_gk"
-  ]
- ]
+ "builtIn": []
 }

@@ -1,4 +1,4 @@
-// Reads the cells of an .xlsx file: a zip of XML files.
+// Reads the cells and the pictures of an .xlsx file: a zip of XML files.
 
 export class BadFile extends Error {}
 
@@ -18,7 +18,7 @@ async function unzip(bytes) {
     files.set(path.replace(/^\//, ""), { method, size, start });
     at += 46 + name + extra + note;
   }
-  return async (path) => {
+  const unpack = async (path) => {
     const file = files.get(path);
     if (!file) return null;
     const { method, size, start } = file;
@@ -26,9 +26,11 @@ async function unzip(bytes) {
     const packed = bytes.subarray(from, from + size);
     if (method !== 0 && method !== 8) throw new BadFile("unknown packing");
     const raw = new Blob([packed]).stream();
-    const text = await new Response(method ? raw.pipeThrough(new DecompressionStream("deflate-raw")) : raw).text();
-    return text.replace(/\r\n?/g, "\n"); // as XML has it
+    return new Response(method ? raw.pipeThrough(new DecompressionStream("deflate-raw")) : raw);
   };
+  const text = async (path) => (await (await unpack(path))?.text())?.replace(/\r\n?/g, "\n") ?? null; // as XML has it
+  text.bytes = async (path) => new Uint8Array((await (await unpack(path))?.arrayBuffer()) ?? 0);
+  return text;
 }
 
 const ENTITIES = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
@@ -89,8 +91,9 @@ function numberStyles(xml) {
 
 const columnOf = (ref) => [...ref.replace(/[^A-Z]/gi, "").toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 
-/** A cell is null or { kind: "text" | "number" | "percent" | "bool" | "error" | "date", value }. */
-function readCell(attrs, inside, strings, styles, epoch) {
+/** A cell is null or { kind: "text" | "number" | "percent" | "bool" | "error" | "date" | "picture", value }. */
+function readCell(attrs, inside, strings, styles, epoch, inCells) {
+  if (attrs.vm && inCells[+attrs.vm - 1]) return { kind: "picture", value: inCells[+attrs.vm - 1] };
   const raw = [...elements(inside, "v")][0]?.[1];
   if (attrs.t === "inlineStr") return { kind: "text", value: richText(inside) };
   if (raw === undefined) return null;
@@ -114,7 +117,59 @@ function readCell(attrs, inside, strings, styles, epoch) {
   return { kind: "date", value: isNaN(day) ? "" : day.toISOString().slice(0, 10) };
 }
 
-/** The sheets of a workbook as [{ name, rows }]; rows[0] is row 1. */
+/** The files that the parts of [path] point to, by their ids. */
+async function linksOf(file, path) {
+  const [, folder, name] = /^(.*\/)?([^/]+)$/.exec(path);
+  const xml = (await file(`${folder ?? ""}_rels/${name}.rels`)) ?? "";
+  return new Map([...elements(xml, "Relationship")].map(([a]) =>
+    [a.Id, { kind: a.Type?.split("/").at(-1), path: new URL(a.Target, `file:///${folder ?? ""}`).pathname.slice(1) }]));
+}
+
+/** Pictures that Excel keeps inside cells ("Place in Cell"), in the order the cells number them. */
+async function picturesInCells(file) {
+  const about = await file("xl/metadata.xml");
+  const values = await file("xl/richData/rdrichvalue.xml");
+  const list = await file("xl/richData/richValueRel.xml");
+  if (!about || !values || !list) return [];
+  const links = await linksOf(file, "xl/richData/richValueRel.xml");
+  const files = [...elements(list, "rel")].map(([a]) => links.get(a.id)?.path);
+  const rich = [...elements(values, "rv")].map(([, rv]) => files[+([...elements(rv, "v")][0]?.[1] ?? -1)]);
+  const kinds = [...elements(about, "futureMetadata")].find(([a]) => a.name === "XLRICHVALUE")?.[1] ?? "";
+  const order = [...elements(kinds, "rvb")].map(([a]) => rich[+a.i]);
+  const cells = [...elements(about, "valueMetadata")][0]?.[1] ?? "";
+  const paths = [...elements(cells, "rc")].map(([a]) => order[+a.v]);
+  return Promise.all(paths.map(async (path) => path && { bytes: await file.bytes(path), crop: [0, 0, 0, 0] }));
+}
+
+const EMU = 12700; // in a point
+
+/** Pictures lying over the cells, as { row, bytes, crop }. Something drawn in Excel itself has no bytes. */
+async function picturesOver(file, sheet, xml) {
+  const drawing = [...(await linksOf(file, sheet)).values()].find((l) => l.kind === "drawing")?.path;
+  const drawn = drawing && (await file(drawing));
+  if (!drawn) return [];
+  const links = await linksOf(file, drawing);
+  const usual = +([...elements(xml, "sheetFormatPr")][0]?.[0].defaultRowHeight ?? 15);
+  const heights = new Map([...elements(xml, "row")].map(([a]) => [+a.r - 1, +(a.ht ?? usual)]));
+  const out = [];
+  for (const [, inside] of [...elements(drawn, "twoCellAnchor"), ...elements(drawn, "oneCellAnchor")]) {
+    const from = [...elements(inside, "from")][0]?.[1] ?? "";
+    const number = (name) => +([...elements(from, name)][0]?.[1] ?? 0);
+    let row = number("row");
+    // One that starts in the last strip of a row was meant for the next.
+    if (number("rowOff") / EMU > 0.7 * (heights.get(row) ?? usual)) row++;
+    const pictures = [...inside.matchAll(/<(?:\w+:)?blipFill\b[\s\S]*?<\/(?:\w+:)?blipFill>/g)].map(([fill]) => fill);
+    if (!pictures.length) out.push({ row, bytes: null, crop: [0, 0, 0, 0] });
+    for (const fill of pictures) {
+      const path = links.get([...elements(fill, "blip")][0]?.[0].embed)?.path;
+      const cut = [...elements(fill, "srcRect")][0]?.[0] ?? {};
+      out.push({ row, bytes: path ? await file.bytes(path) : null, crop: ["l", "t", "r", "b"].map((side) => +(cut[side] ?? 0) / 100000) });
+    }
+  }
+  return out;
+}
+
+/** The sheets of a workbook as [{ name, rows, pictures }]; rows[0] is row 1. */
 export async function readWorkbook(bytes) {
   try {
     const file = await unzip(bytes);
@@ -126,10 +181,12 @@ export async function readWorkbook(bytes) {
     const styles = numberStyles((await file("xl/styles.xml")) ?? "");
     const from1904 = /<(?:\w+:)?workbookPr[^>]*date1904="(?:1|true)"/.test(book);
     const epoch = from1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
+    const inCells = await picturesInCells(file);
     const sheets = [];
     for (const [sheet] of elements(book, "sheet")) {
       const target = targets.get(sheet.id) ?? "";
-      const xml = await file(target.startsWith("/") ? target.slice(1) : `xl/${target}`);
+      const path = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
+      const xml = await file(path);
       if (xml === null) continue;
       const rows = [];
       for (const [row, inside] of elements(xml, "row")) {
@@ -139,11 +196,11 @@ export async function readWorkbook(bytes) {
         for (const [cell, value] of elements(inside, "c")) {
           const column = cell.r ? columnOf(cell.r) : cells.length;
           while (cells.length < column) cells.push(null);
-          cells[column] = readCell(cell, value, strings, styles, epoch);
+          cells[column] = readCell(cell, value, strings, styles, epoch, inCells);
         }
         rows[number] = cells;
       }
-      sheets.push({ name: sheet.name, rows });
+      sheets.push({ name: sheet.name, rows, pictures: await picturesOver(file, path, xml) });
     }
     return sheets;
   } catch (e) {

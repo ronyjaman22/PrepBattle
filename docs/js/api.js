@@ -50,7 +50,7 @@ async function send(method, path, { body, token, prefer } = {}) {
         ...(prefer && { Prefer: prefer }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(60000),
     });
   } catch {
     throw new ApiError("ডাটাবেসে পৌঁছানো যাচ্ছে না। ইন্টারনেট দেখে আবার চেষ্টা করুন।");
@@ -155,6 +155,20 @@ async function all(path) {
 const parts = function* (list, size) {
   for (let i = 0; i < list.length; i += size) yield list.slice(i, i + size);
 };
+/** As [parts], but also cut before the pictures in one request grow too heavy for a slow line. */
+const lightParts = function* (records, size, most = 700000) {
+  let [some, weight] = [[], 0];
+  for (const r of records) {
+    const own = r.explanation_360.picture?.length ?? 0;
+    if (some.length === size || (some.length && weight + own > most)) {
+      yield some;
+      [some, weight] = [[], 0];
+    }
+    some.push(r);
+    weight += own;
+  }
+  if (some.length) yield some;
+};
 const merge = (path, rows) => rest("POST", path, { body: rows, prefer: "resolution=merge-duplicates,return=minimal" });
 const eq = (value) => `eq.${encodeURIComponent(value)}`;
 
@@ -187,7 +201,7 @@ export const questions = {
         prefer: "resolution=ignore-duplicates,return=minimal",
       });
     }
-    for (const some of parts(records, 200)) {
+    for (const some of lightParts(records, 200)) {
       const saved = await rest("POST", "questions?on_conflict=stem_hash&select=id,stem_hash", {
         body: some,
         prefer: "resolution=merge-duplicates,return=representation",

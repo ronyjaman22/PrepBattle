@@ -2,6 +2,7 @@
 import * as api from "./api.js";
 import { confirmDelete, dialog, h, icon, toast } from "./dom.js";
 import { rich } from "./math.js";
+import { smallPicture } from "./picture.js";
 import * as sheets from "./sheets.js";
 
 const { bn, dayBn } = sheets;
@@ -174,6 +175,8 @@ async function homePage() {
 
 // ------------------------------------------------------------------ questions
 
+const pictureOf = (src) => h("img.figure", { src, alt: "প্রশ্নের ছবি" });
+
 const bubbles = (q) =>
   h("ol.options", {}, q.options_json.map((text, i) =>
     h(i === q.correct_index ? "li.right" : "li", {}, h("i", {}, LETTERS[i]), h("span", {}, rich(text)),
@@ -263,6 +266,7 @@ function questionCard(q) {
   return h("article.card", {},
     h("p.muted.small", {}, places.length ? places.join(" • ") : "কোনো টপিকে যুক্ত নয়, তাই অ্যাপে কোনো বিষয়ে দেখায় না"),
     h("p.stem", {}, rich(q.stem_bn)),
+    q.explanation_360?.picture && pictureOf(q.explanation_360.picture),
     bubbles(q),
     note && h("p.why", {}, rich(note)),
     h("footer", {},
@@ -285,12 +289,36 @@ function preview(field) {
 /** Changes the words or the answer of a saved question. Its topics stay. */
 function editQuestion(q, afterwards = () => {}) {
   const live = q.status === "published";
+  let { picture, picture_id } = q.explanation_360 ?? {};
   return dialog("প্রশ্ন ঠিক করুন", (close) => {
     const stem = h("textarea", { rows: 3, value: q.stem_bn });
     const options = q.options_json.map((text, i) => h("input", { value: text, "aria-label": `অপশন ${LETTERS[i]}` }));
     const marks = LETTERS.map((_, i) => h("input", { type: "radio", name: "right", checked: i === q.correct_index, "aria-label": `${LETTERS[i]} সঠিক` }));
     const why = h("textarea", { rows: 3, value: q.explanation_360?.core_bn ?? "" });
     const wrong = h("p.error", { role: "alert" });
+    const shown = h("div");
+    const file = h("input", {
+      type: "file", accept: "image/*", hidden: true,
+      onchange: async () => {
+        const row = { picture: { crop: [0, 0, 0, 0] } };
+        try {
+          const { bytes, type } = await smallPicture(file.files[0]);
+          await sheets.keepPicture(row, bytes, type);
+          ({ src: picture, id: picture_id } = row.picture);
+          wrong.textContent = "";
+        } catch {
+          wrong.textContent = "ছবিটা খোলা যায়নি, অন্য একটা দিন।";
+        }
+        file.value = "";
+        drawPicture();
+      },
+    });
+    const drawPicture = () => shown.replaceChildren(
+      picture ? pictureOf(picture) : "",
+      h("div.actions", {},
+        h("button", { type: "button", onclick: () => file.click() }, icon("upload"), picture ? "ছবি বদলান" : "ছবি যোগ করুন"),
+        picture && h("button.plain", { type: "button", onclick: () => ((picture = picture_id = undefined), drawPicture()) }, icon("trash"), "ছবি সরান")));
+    drawPicture();
     const save = h("button.main", { type: "submit" }, live ? "সেভ করুন" : "সেভ করে প্রকাশ করুন");
     return [h("form", {
       onsubmit: async (e) => {
@@ -308,11 +336,11 @@ function editQuestion(q, afterwards = () => {}) {
           const note = clean(why) === plain(q.options_json[q.correct_index]) ? "" : clean(why);
           await api.questions.change(q.id, {
             stem_bn: clean(stem),
-            stem_hash: await sheets.questionKey(clean(stem), texts),
+            stem_hash: await sheets.questionKey(clean(stem), texts, picture && (q.past_exam_tags ?? [])),
             options_json: texts,
             correct_index: right,
             // The note under each option spoke of the old ones.
-            explanation_360: { ...q.explanation_360, core_bn: note || plain(texts[right]), ...(!same && { option_notes: [] }) },
+            explanation_360: { ...q.explanation_360, core_bn: note || plain(texts[right]), ...(!same && { option_notes: [] }), picture, picture_id },
             has_latex: [clean(stem), note, ...texts].join(" ").replaceAll("\\$", "").includes("$"),
             status: "published",
             updated_at: new Date().toISOString(),
@@ -328,6 +356,7 @@ function editQuestion(q, afterwards = () => {}) {
       },
     },
     h("label", {}, "প্রশ্ন", stem, preview(stem)),
+    h("fieldset", {}, h("legend", {}, "প্রশ্নের ছবি, না থাকলে ফাঁকা রাখুন"), shown, file),
     h("fieldset", {}, h("legend", {}, "অপশন, আর যেটা সঠিক সেটার গোল ঘর ভরুন"),
       options.map((o, i) => h("div.option", {}, h("label.bubble", {}, marks[i], h("i", {}, LETTERS[i])), h("div.grow", {}, o, preview(o))))),
     h("label", {}, "ব্যাখ্যা", why, preview(why)),
@@ -406,6 +435,7 @@ async function reportsPage() {
     }, icon("check"), "মিটে গেছে");
     return h("article.card", {},
       h("p.stem", {}, rich(q?.stem_bn ?? (items[0].stem_bn || "প্রশ্নের লেখা আসেনি"))),
+      q?.explanation_360?.picture && pictureOf(q.explanation_360.picture),
       q && bubbles(q),
       h("ul.reasons", {}, items.slice(0, 20).map((r) => h("li", {}, r.reason_bn, h("small.muted", {}, dayOf(r.created_at))))),
       items.length > 20 && h("p.muted", {}, `আরও ${n(items.length - 20, "টি")} রিপোর্ট আছে।`),
@@ -434,9 +464,18 @@ const KINDS = {
     title: "এক্সেল দিয়ে প্রশ্ন যোগ", unit: "প্রশ্ন", form: "PrepBattle-Questions.xlsx",
     formNote: "সব ঘর সাজানো আছে। পরীক্ষা ও টপিক তালিকা থেকে বেছে নেওয়া যায়।",
     fill: "প্রশ্ন লিখুন",
-    fillNote: "প্রতি সারিতে একটি প্রশ্ন, চারটি অপশন আর সঠিক উত্তর। যে টপিক বেছে নেবেন, প্রশ্ন সেখানেই যাবে।",
+    fillNote: "প্রতি সারিতে একটি প্রশ্ন, চারটি অপশন আর সঠিক উত্তর। যে টপিক বেছে নেবেন, প্রশ্ন সেখানেই যাবে। প্রশ্নে ছবি থাকলে একই সারির “ছবি” ঘরে বসান।",
     async check(name, bytes) {
       const rows = await sheets.readQuestions(name, bytes, catalogue.topics);
+      for (const r of rows.filter((r) => r.picture && r.status !== "error")) {
+        try {
+          const small = await smallPicture(new Blob([r.picture.bytes]), r.picture.crop);
+          await sheets.keepPicture(r, small.bytes, small.type);
+        } catch {
+          r.status = "error";
+          r.errors.push("ছবিটা খোলা যায়নি, স্ক্রিনশট নিয়ে আবার বসান");
+        }
+      }
       const good = rows.filter((r) => r.status !== "error");
       sheets.compareQuestions(rows, await api.questions.byKey(good.map((r) => r.key)));
       return {
@@ -452,6 +491,8 @@ const KINDS = {
     line: (r) => [
       h("p.stem", {}, rich(r.stem || "(প্রশ্ন ফাঁকা)")),
       r.status !== "error" && [
+        r.picture && pictureOf(r.picture.src),
+        r.otherPicture && h("p.muted.small", {}, "আগের ছবিটা বদলে এই ছবি বসবে।"),
         bubbles({ options_json: r.options, correct_index: r.correct }),
         r.explanation && h("p.why", {}, rich(r.explanation)),
         h("p.muted.small.place", {}, r.topics.map((t) => sheets.topicLabel(t)).join(" • ")),
