@@ -3,6 +3,7 @@ import * as api from "./api.js";
 import { confirmDelete, dialog, h, icon, toast } from "./dom.js";
 import { rich } from "./math.js";
 import { smallPicture } from "./picture.js";
+import { isOver, livePages } from "./live.js";
 import * as sheets from "./sheets.js";
 
 const { bn, dayBn } = sheets;
@@ -22,7 +23,7 @@ const n = (count, unit) => `${bn(count)}${unit}`;
 
 // ------------------------------------------------------------- what is loaded
 
-const SOURCES = { questions: api.questions.all, circulars: api.circulars.all, written: api.written.all, reports: api.reports.open };
+const SOURCES = { questions: api.questions.all, circulars: api.circulars.all, written: api.written.all, live: api.live.all, reports: api.reports.open };
 const FRESH = 2 * 60000;
 let loaded = {};
 /** What the database has, asked again when the last answer is a few minutes old. */
@@ -42,6 +43,7 @@ let filter = { text: "", exam: "", subject: "", shown: SHOWN };
 const PAGES = {
   home: { name: "সারসংক্ষেপ", icon: "house", show: homePage },
   questions: { name: "প্রশ্ন", icon: "exam", show: questionsPage },
+  live: { name: "লাইভ পরীক্ষা", icon: "live", show: (part) => livePage(part) },
   circulars: { name: "সার্কুলার", icon: "megaphone", show: circularsPage },
   written: { name: "লিখিত প্রশ্ন", icon: "pen", show: writtenPage },
   reports: { name: "রিপোর্ট", icon: "flag", show: reportsPage },
@@ -90,7 +92,7 @@ async function showPage() {
   document.title = `${page.name}, PrepBattle অ্যাডমিন`;
   main.replaceChildren(h("h1", {}, page.name), h("p.muted", { role: "status" }, "আনা হচ্ছে..."));
   try {
-    const content = part === "add" && KINDS[id] ? await uploadPage(id) : await page.show();
+    const content = part === "add" && KINDS[id] ? await uploadPage(id) : await page.show(part);
     if (mine === visit) main.replaceChildren(...content);
   } catch (e) {
     if (mine === visit) main.replaceChildren(h("h1", {}, page.name), problem(e), retry());
@@ -240,6 +242,9 @@ async function questionsPage() {
   ];
 }
 
+/** The live exam still ahead or running that has this question. */
+const liveExamOf = async (q) => (await get("live").catch(() => [])).find((e) => !isOver(e) && e.question_ids.includes(q.id));
+
 const refreshPage = (...names) => {
   for (const name of names) delete loaded[name];
   countReports();
@@ -252,6 +257,8 @@ function questionCard(q) {
   const remove = h("button.plain", {
     type: "button",
     onclick: async () => {
+      const exam = await liveExamOf(q);
+      if (exam) return toast(`প্রশ্নটি “${exam.title_bn}” লাইভ পরীক্ষায় আছে। আগে সেখান থেকে বাদ দিন।`);
       if (!(await confirmDelete("প্রশ্নটি মুছবেন?", q.stem_bn, "সব ছাত্রের অ্যাপ থেকে সরে যাবে। মুছলে আর ফেরানো যাবে না।"))) return;
       await busy(remove, async () => {
         await api.questions.remove(q.id);
@@ -287,8 +294,10 @@ function preview(field) {
 }
 
 /** Changes the words or the answer of a saved question. Its topics stay. */
-function editQuestion(q, afterwards = () => {}) {
-  const live = q.status === "published";
+async function editQuestion(q, afterwards = () => {}) {
+  // One that waits for its live exam stays hidden.
+  const held = q.status === "draft" && !!(await liveExamOf(q));
+  const live = q.status === "published" || held;
   let { picture, picture_id } = q.explanation_360 ?? {};
   return dialog("প্রশ্ন ঠিক করুন", (close) => {
     const stem = h("textarea", { rows: 3, value: q.stem_bn });
@@ -342,7 +351,7 @@ function editQuestion(q, afterwards = () => {}) {
             // The note under each option spoke of the old ones.
             explanation_360: { ...q.explanation_360, core_bn: note || plain(texts[right]), ...(!same && { option_notes: [] }), picture, picture_id },
             has_latex: [clean(stem), note, ...texts].join(" ").replaceAll("\\$", "").includes("$"),
-            status: "published",
+            status: held ? "draft" : "published",
             updated_at: new Date().toISOString(),
           });
           close(true);
@@ -537,6 +546,16 @@ const KINDS = {
     ],
   },
 };
+
+const livePage = livePages({
+  get, pageHead, empty, busy, refreshPage, catalogue,
+  go: (page, ...stale) => {
+    for (const name of stale) delete loaded[name];
+    go(page);
+  },
+  checkSheet: KINDS.questions.check,
+  sheetLine: KINDS.questions.line,
+});
 
 async function uploadPage(id) {
   const kind = KINDS[id];

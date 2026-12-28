@@ -1,6 +1,7 @@
 // Signing in, and every request to the database. What the account may do is
 // decided there: without the owner's sign-in nothing can be changed.
 import { PUBLIC_KEY, URL_BASE } from "./config.js";
+import { questionRecord } from "./sheets.js";
 
 const KEPT = "pb_admin_session";
 const PAGE = 1000;
@@ -63,6 +64,10 @@ async function send(method, path, { body, token, prefer } = {}) {
     // Only an error page is not JSON, and its status says enough.
   }
   if (response.ok) return data;
+  if (data?.code === "P0001") throw new ApiError(data.message, response.status); // said by our own functions
+  if (data?.code === "PGRST202" && path.includes("live")) {
+    throw new ApiError("ডাটাবেসে লাইভ পরীক্ষার ব্যবস্থা এখনো বসেনি। Supabase-এর SQL Editor-এ 008_live_exams.sql একবার চালান।", response.status);
+  }
   if (["PGRST205", "PGRST204", "42P01", "42703", "42501"].includes(data?.code)) {
     throw new ApiError("ডাটাবেসে এই কাজের অনুমতি নেই। Supabase-এর SQL Editor-এ 006_admin_login.sql চালানো হয়েছে কি না দেখুন।", response.status);
   }
@@ -211,6 +216,17 @@ export const questions = {
     }
   },
 
+  /** Questions of a sheet for a live exam: the new ones stay hidden until it is over. */
+  async saveHidden(rows) {
+    const keys = rows.map((r) => r.key);
+    const had = new Map((await questions.byKey(keys)).map((q) => [q.stem_hash, q.status]));
+    const nodes = new Map(rows.map((r) => [r.key, r.topics.map((t) => t.id)]));
+    const topics = [...new Map(rows.flatMap((r) => r.topics).map((t) => [t.id, t])).values()];
+    const records = rows.map((r) => ({ ...questionRecord(r), status: had.get(r.key) ?? "draft" }));
+    await questions.save(records, (key) => nodes.get(key) ?? [], topics);
+    return questions.byKey(keys);
+  },
+
   async change(id, record) {
     try {
       await changeOne("PATCH", `questions?id=${eq(id)}&select=id`, record);
@@ -233,6 +249,14 @@ export const written = {
   all: () => all("written_papers?select=*&order=exam,year,subject,id"),
   save: (rows) => merge("written_papers?on_conflict=id", rows),
   remove: (id) => changeOne("DELETE", `written_papers?id=${eq(id)}&select=id`),
+};
+
+export const live = {
+  all: () => rest("POST", "rpc/admin_live_exams", { body: {} }),
+  save: (exam) => rest("POST", "rpc/save_live_exam", { body: exam }),
+  async remove(id) {
+    if ((await rest("POST", "rpc/delete_live_exam", { body: { p_id: id } })) !== true) throw new ApiError("পরীক্ষাটা আগেই মোছা হয়েছে।");
+  },
 };
 
 export const reports = {
