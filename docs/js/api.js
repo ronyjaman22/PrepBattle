@@ -68,6 +68,9 @@ async function send(method, path, { body, token, prefer } = {}) {
   if (data?.code === "PGRST202" && path.includes("live")) {
     throw new ApiError("ডাটাবেসে লাইভ পরীক্ষার ব্যবস্থা এখনো বসেনি। Supabase-এর SQL Editor-এ 008_live_exams.sql একবার চালান।", response.status);
   }
+  if (path.includes("notices") && ["PGRST205", "42P01"].includes(data?.code)) {
+    throw new ApiError("ডাটাবেসে নোটিশের ব্যবস্থা এখনো বসেনি। Supabase-এর SQL Editor-এ 009_merit_list.sql একবার চালান।", response.status);
+  }
   if (["PGRST205", "PGRST204", "42P01", "42703", "42501"].includes(data?.code)) {
     throw new ApiError("ডাটাবেসে এই কাজের অনুমতি নেই। Supabase-এর SQL Editor-এ 006_admin_login.sql চালানো হয়েছে কি না দেখুন।", response.status);
   }
@@ -257,6 +260,12 @@ export const live = {
   async remove(id) {
     if ((await rest("POST", "rpc/delete_live_exam", { body: { p_id: id } })) !== true) throw new ApiError("পরীক্ষাটা আগেই মোছা হয়েছে।");
   },
+};
+
+export const notices = {
+  all: () => all("notices?select=id,track_id,title_bn,body_bn,created_at&order=created_at.desc,id"),
+  add: (notice) => rest("POST", "notices", { body: notice, prefer: "return=minimal" }),
+  remove: (id) => changeOne("DELETE", `notices?id=${eq(id)}&select=id`),
 };
 
 export const reports = {

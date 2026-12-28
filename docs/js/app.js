@@ -23,7 +23,7 @@ const n = (count, unit) => `${bn(count)}${unit}`;
 
 // ------------------------------------------------------------- what is loaded
 
-const SOURCES = { questions: api.questions.all, circulars: api.circulars.all, written: api.written.all, live: api.live.all, reports: api.reports.open };
+const SOURCES = { questions: api.questions.all, circulars: api.circulars.all, written: api.written.all, live: api.live.all, notices: api.notices.all, reports: api.reports.open };
 const FRESH = 2 * 60000;
 let loaded = {};
 /** What the database has, asked again when the last answer is a few minutes old. */
@@ -44,6 +44,7 @@ const PAGES = {
   home: { name: "সারসংক্ষেপ", icon: "house", show: homePage },
   questions: { name: "প্রশ্ন", icon: "exam", show: questionsPage },
   live: { name: "লাইভ পরীক্ষা", icon: "live", show: (part) => livePage(part) },
+  notices: { name: "নোটিশ", icon: "bell", show: noticesPage },
   circulars: { name: "সার্কুলার", icon: "megaphone", show: circularsPage },
   written: { name: "লিখিত প্রশ্ন", icon: "pen", show: writtenPage },
   reports: { name: "রিপোর্ট", icon: "flag", show: reportsPage },
@@ -403,6 +404,47 @@ async function circularsPage() {
     ...running.map(card),
     running.length ? "" : empty("এখন কোনো চলতি সার্কুলার নেই।"),
     over.length ? h("details", {}, h("summary", {}, `তারিখ পার হয়েছে ${n(over.length, "টি")}, অ্যাপে আর দেখায় না`), over.map(card)) : "",
+  ];
+}
+
+async function noticesPage() {
+  const all = await get("notices");
+  const title = h("input", { required: true, maxlength: 100 });
+  const body = h("textarea", { rows: 4, maxlength: 2000 });
+  const track = h("select", {}, h("option", { value: "" }, "সবার জন্য"), catalogue.exams.map((e) => h("option", { value: e.id }, `শুধু ${e.name}`)));
+  const wrong = h("p.error", { role: "alert" });
+  const send = h("button.main", { type: "submit" }, "প্রকাশ করুন");
+  const form = h("form.card", {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const clean = title.value.normalize("NFC").trim();
+      wrong.textContent = clean.length < 3 ? "শিরোনাম অন্তত ৩ অক্ষরের লিখুন।" : "";
+      if (wrong.textContent) return;
+      send.disabled = true;
+      try {
+        await api.notices.add({ title_bn: clean, body_bn: body.value.normalize("NFC").trim(), track_id: track.value || null });
+        toast("প্রকাশ হয়েছে। ছাত্ররা অ্যাপ খুললে ঘণ্টায় লাল ফোঁটা দেখবে।");
+        await refreshPage("notices");
+      } catch (error) {
+        wrong.textContent = error.message;
+        send.disabled = false;
+      }
+    },
+  },
+  h("label", {}, "শিরোনাম", title),
+  h("label", {}, "বিস্তারিত, না লিখলেও চলে", body),
+  h("label", {}, "কারা দেখবে", track),
+  wrong,
+  h("div.actions", {}, send));
+  return [
+    pageHead("নোটিশ", "অ্যাপের ঘণ্টায় দেখায়। লাইভ পরীক্ষার খবর সেখানে নিজে থেকেই আসে, আলাদা করে লিখতে হয় না।"),
+    form,
+    all.length ? h("h2", {}, "প্রকাশ করা নোটিশ") : "",
+    ...all.map((n) => savedCard("notices", n.title_bn, [
+      n.body_bn && h("p.lines", {}, n.body_bn),
+      h("p.muted", {}, `${n.track_id ? `শুধু ${examName.get(n.track_id) ?? n.track_id}` : "সবার জন্য"}, ${dayOf(n.created_at)}`),
+    ], api.notices, n.id)),
+    all.length ? "" : empty("এখনো কোনো নোটিশ প্রকাশ করা হয়নি।"),
   ];
 }
 
