@@ -21,6 +21,7 @@ from .feeds import BD_TIME, update_circulars
 from .gemini_client import GeminiAutopilotClient
 
 
+PATIENCE = 90 * 60  # seconds in which a run may begin another round; the workflow stops it at 150 minutes
 MAX_TRIES = 5  # papers written in vain in one day; each costs a share of the Gemini quota
 
 
@@ -64,7 +65,7 @@ def daily_paper(out: Path, force: bool = False) -> int:
         report = {"ok": True, "date": today, "skipped": f"given up for today after {tries} tries"}
     else:
         try:
-            report = make_edition(out, ask, force=force)
+            report = make_edition(out, ask, force=force, patience=PATIENCE)
         except (RuntimeError, ValueError, OSError) as exc:
             report = {"ok": False, "error": str(exc)}
             if "Gemini API" not in str(exc):  # a busy or refused request costs nothing
@@ -75,7 +76,7 @@ def daily_paper(out: Path, force: bool = False) -> int:
     if config.gemini_api_key:
         public["key"] = _key_state(config)
         if "error" in public:
-            public["error"] = public["error"].replace(config.gemini_api_key, "***")[:1500]
+            public["error"] = public["error"].replace(config.gemini_api_key, "***")[:4000]
     if "file" in report:
         # Kept until the next paper: how many reports each newspaper gave, and which feeds did not answer.
         made = {k: report[k] for k in ("date", "bn", "en", "papers", "errors") if k in report}

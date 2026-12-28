@@ -1,7 +1,7 @@
 # Refreshes circulars and admission dates about every hour and writes one newspaper a day.
 # The paper is written by the first run after 5:00 Bangladesh time. If it fails,
-# yesterday's edition stays up and the next run tries again,
-# five times a day at most. GitHub leaves out many timed runs, so two are asked for.
+# yesterday's edition stays up, what was written is kept in unfinished.json,
+# and the next run goes on from there, five times a day at most. GitHub leaves out many timed runs, so two are asked for.
 # The files go to a separate "feed" branch, which the app reads.
 # scripts/publish_feed_code.py puts this file and the code it runs on GitHub.
 # Needs a repository secret named GEMINI_API_KEY for the newspaper.
@@ -24,7 +24,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 165
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -43,6 +43,7 @@ jobs:
       - name: Write today's newspaper
         id: paper
         if: always()
+        timeout-minutes: 150
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |

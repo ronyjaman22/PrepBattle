@@ -11,7 +11,8 @@ used, and keeps only what job and admission exams can ask.
 Steps for each edition: gather the day's reports, choose the stories, read the
 chosen articles in full, write them in batches, check every item against its
 reports, then publish. Anything that cannot be traced to a report is dropped,
-and a paper that ends up too thin is not published.
+and a paper that ends up too thin is not published. What did pass is kept in
+unfinished.json, so the next round adds to it instead of starting again.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from .feeds import _NOT_EXAM, BD_TIME, Fetcher, _words_in, collect_reports, fold, full_text, http_get
+from .gemini_client import DAY_SPENT
 
 SECTIONS = {
     "bangladesh": "বাংলাদেশ",
@@ -48,6 +50,7 @@ PRESS_HOUR = 5  # Bangladesh time; the evening before is fully reported by then
 _COPY_RUN = 9  # this many words in a row from one report, sums and dates aside, count as copying
 ENOUGH = 24  # with this many stories, those turned down are not written again
 PAGE_GAP = 1.0  # seconds between two pages of the same newspaper
+BUSY_WAIT = 300  # seconds to wait when Gemini is too crowded to answer
 
 Ask = Callable[[str, str], dict[str, Any]]
 
@@ -60,6 +63,7 @@ You receive the headlines and opening lines of today's reports as JSON. Choose {
 Prefer what an exam could ask: state posts, laws, constitution, elections, treaties, summits, international bodies, wars and truces, budgets, GDP, reserves, loans, policy rates, trade, education policy, recruitment, science, environment, records, awards, major sport.
 Leave out crime, accidents, party quarrels, celebrity gossip, recipes, lifestyle, and predictions. An editorial or analysis may be chosen under "opinion" when it is built on facts and figures.
 Put reports about the same event together in one story. Cover every section that has suitable news. Put the most important story first.
+Some stories may be written already; their titles are under "written". Never choose a report about an event that is listed there.
 Return JSON: {{"stories": [{{"section": one of {list(SECTIONS)}, "reports": ["r3", "r41"]}}]}}"""
 
 _WRITER = """You write the {language} edition of a daily newspaper for Bangladeshi job and admission candidates.
@@ -350,21 +354,29 @@ def read_in_full(reports: list[dict[str, Any]], get: Fetcher = http_get, gap: fl
         list(pool.map(read, papers.values()))
 
 
-def write(lang: str, reports: dict[str, dict[str, Any]], ask: Ask, today: date, used_words: set[str], get: Fetcher = http_get) -> tuple[dict[str, Any], list[str]]:
-    """Choose, read, write and check one language's edition."""
-    own = {k: r for k, r in reports.items() if r["lang"] == lang}
+def write(lang: str, reports: dict[str, dict[str, Any]], ask: Ask, today: date, used_words: set[str], get: Fetcher = http_get,
+          edition: dict[str, Any] | None = None, keep: Callable[[], None] = lambda: None) -> tuple[dict[str, Any], list[str]]:
+    """Choose, read, write and check one language's edition.
+
+    Adds to [edition] when one was begun earlier. [keep] is called whenever it has grown.
+    """
+    edition = {"stories": [], "facts": [], "words": []} if edition is None else edition
+    taken = {s["url"] for story in edition["stories"] for s in story["sources"]}
+    own = {k: r for k, r in reports.items() if r["lang"] == lang and r["url"] not in taken}
+    # A number of its own for every round, so that no two stories share an id.
+    begun = len(edition["stories"])
+    tag = f"{lang}{begun}r" if begun else lang
     pack = {k: {"source": r["source"], "topic": r["topic"], "title": r["title"], "text": r["text"][:220]} for k, r in own.items()}
     picks = []
-    for p in ask(CHOOSER_PROMPT, json.dumps({"date": today.isoformat(), "reports": pack}, ensure_ascii=False)).get("stories", []):
+    for p in ask(CHOOSER_PROMPT, json.dumps({"date": today.isoformat(), "written": [s["title"] for s in edition["stories"]], "reports": pack}, ensure_ascii=False)).get("stories", []):
         refs = [r for r in p.get("reports", []) if r in own][:4]
         if refs and p.get("section") in SECTIONS:
             picks.append({"section": p["section"], "refs": refs})
-    picks = picks[:MAX_STORIES]
+    picks = picks[: max(BATCH, MAX_STORIES - begun)]
     read_in_full([own[r] for r in dict.fromkeys(r for p in picks for r in p["refs"])], get)
 
-    edition: dict[str, Any] = {"stories": [], "facts": [], "words": []}
     cut: list[str] = []
-    used = set(used_words)
+    used = used_words | {w["word"].lower() for w in edition["words"]}
     refused: list[dict[str, Any]] = []
 
     def given(section: str, refs: list[str]) -> dict[str, Any]:
@@ -385,8 +397,10 @@ def write(lang: str, reports: dict[str, dict[str, Any]], ask: Ask, today: date, 
             return
         cut.extend(gone + more)
         used.update(w["word"].lower() for w in clean["words"])
+        name_sources(clean, own)
         for key, items in clean.items():
             edition[key] += items
+        keep()
         for story in draft.get("stories", []):
             why = [c for c in gone + more if c.startswith((f"story {story['id']}: ", f"reviewer cut {story['id']}: "))]
             refs = [r for r in story.get("sources", []) if r in own]
@@ -395,12 +409,24 @@ def write(lang: str, reports: dict[str, dict[str, Any]], ask: Ask, today: date, 
                 refused.append({"id": story["id"], **given(story["section"], refs), "draft": old, "problem": why[0]})
 
     for n in range(0, len(picks), BATCH):
-        press(f"{lang}{n}", WRITER_PROMPTS[lang], [given(**p) for p in picks[n : n + BATCH]])
+        press(f"{tag}{n}", WRITER_PROMPTS[lang], [given(**p) for p in picks[n : n + BATCH]])
     if len(edition["stories"]) < ENOUGH:
         again, refused = refused, []
         for n in range(0, len(again), BATCH):
-            press(f"{lang}-again{n}", WRITER_PROMPTS[lang] + REWRITER_NOTE, again[n : n + BATCH])
+            press(f"{tag}-again{n}", WRITER_PROMPTS[lang] + REWRITER_NOTE, again[n : n + BATCH])
     return edition, cut
+
+
+def name_sources(edition: dict[str, Any], reports: dict[str, dict[str, Any]]) -> None:
+    """Put the newspaper and its address where the number of a report stood."""
+    for story in edition["stories"]:
+        seen: dict[str, dict[str, str]] = {}
+        for ref in story["sources"]:
+            r = reports[ref]
+            seen.setdefault(r["source"], {"paper": r["source"], "url": r["url"]})
+        story["sources"] = list(seen.values())
+    for word in edition["words"]:
+        word["source"] = reports[word["source"]]["source"]
 
 
 def thin(lang: str, edition: dict[str, Any]) -> str:
@@ -411,16 +437,7 @@ def thin(lang: str, edition: dict[str, Any]) -> str:
     return ""
 
 
-def publish(paper: dict[str, dict[str, Any]], reports: dict[str, dict[str, Any]], out_dir: Path, day: date, now: datetime) -> Path:
-    for lang, edition in paper.items():
-        for story in edition["stories"]:
-            seen: dict[str, dict[str, str]] = {}
-            for ref in story["sources"]:
-                r = reports[ref]
-                seen.setdefault(r["source"], {"paper": r["source"], "url": r["url"]})
-            story["sources"] = list(seen.values())
-        for word in edition["words"]:
-            word["source"] = reports[word["source"]]["source"]
+def publish(paper: dict[str, dict[str, Any]], out_dir: Path, day: date, now: datetime) -> Path:
     folder = out_dir / "papers"
     path = folder / f"{day.isoformat()}.json"
     stamp = now.astimezone(timezone.utc).isoformat(timespec="seconds")
@@ -440,12 +457,15 @@ def make_edition(
     drafts: dict[str, dict[str, Any]] | None = None,
     reports: dict[str, dict[str, Any]] | None = None,
     force: bool = False,
+    patience: float = 0,
 ) -> dict[str, Any]:
     """Write, check and publish today's paper unless it already exists.
 
     [drafts] holds editions already written, by language; they are checked the
-    same way.
+    same way. For [patience] seconds a paper that is still too thin is worked on
+    further, with a pause whenever Gemini is too crowded to answer.
     """
+    until = time.monotonic() + patience
     now = now or datetime.now(timezone.utc)
     day = now.astimezone(BD_TIME).date()
     folder = out_dir / "papers"
@@ -460,17 +480,41 @@ def make_edition(
         reports, errors = gather(now, get)
     recent = [_load(folder / f"{(day - timedelta(days=d)).isoformat()}.json") for d in range(1, 31)]
     used = {w["word"].lower() for e in recent for w in e.get("en", {}).get("words", [])}
-    paper: dict[str, dict[str, Any]] = {}
+    # Holds only our own stories, never a newspaper's text: it is published with the rest.
+    begun = folder.parent / "unfinished.json"
+    old = _load(begun)
+    paper: dict[str, dict[str, Any]] = old["paper"] if old.get("date") == day.isoformat() and not force else {}
     cut: list[str] = []
+
+    def keep() -> None:
+        _save(begun, {"date": day.isoformat(), "paper": paper})
+
     for lang in LANGUAGES:
-        if drafts is None:
-            paper[lang], gone = write(lang, reports, ask, day, used, get)
-        else:
+        if drafts is not None:
             paper[lang], gone = check(drafts[lang], reports, day, lang, used)
-        cut += gone
-        # Before the other language is written: requests to Gemini are few.
-        if problem := thin(lang, paper[lang]):
-            raise ValueError(f"{problem}. Cut: {cut}")
+            name_sources(paper[lang], reports)
+            cut += gone
+        edition = paper.setdefault(lang, {"stories": [], "facts": [], "words": []})
+        # Finished before the other language is begun: requests to Gemini are few.
+        while problem := thin(lang, edition):
+            if drafts is not None:
+                raise ValueError(f"{problem}. Cut: {cut}")
+            size = len(edition["stories"])
+            try:
+                gone = write(lang, reports, ask, day, used, get, edition, keep)[1]
+            except RuntimeError as exc:  # not even the stories could be chosen
+                gone = [str(exc)]
+            cut += gone
+            problem = thin(lang, edition)
+            if not problem:
+                break
+            busy = any("Gemini API failed" in c for c in gone)
+            wait = BUSY_WAIT if busy else 0
+            stuck = any(DAY_SPENT in c for c in gone) or (not busy and len(edition["stories"]) == size)
+            if stuck or time.monotonic() + wait >= until:
+                raise ValueError(f"{problem}. Cut: {cut}")
+            time.sleep(wait)
     counts = {lang: {k: len(v) for k, v in e.items()} for lang, e in paper.items()}
-    path = publish(paper, reports, out_dir, day, now)
+    path = publish(paper, out_dir, day, now)
+    begun.unlink(missing_ok=True)
     return {"ok": True, "date": day.isoformat(), "file": str(path), **counts, "papers": dict(Counter(r["source_id"] for r in reports.values() if "source_id" in r)), "cut": cut, "errors": errors}

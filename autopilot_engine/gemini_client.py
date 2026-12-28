@@ -79,6 +79,7 @@ def shuffle_options(mcq: GeneratedMCQ) -> None:
 
 # Asked in this order when the configured model is too busy. The "lite" models
 # are left out: they are quick, but weaker on facts.
+DAY_SPENT = "the free requests of the day are used up"
 _FALLBACK_MODELS = ("gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash")
 
 
@@ -148,6 +149,8 @@ class GeminiAutopilotClient:
                 problem = f"no answer: {exc}"
             except (KeyError, IndexError, json.JSONDecodeError):
                 problem = "the reply was empty or cut short"
+        if self._spent.issuperset(models):
+            raise RuntimeError(f"Gemini API: {DAY_SPENT}")
         raise RuntimeError(f"Gemini API failed on every model, last {problem[:400]}")
 
     def ask(self, instruction: str, text: str) -> dict[str, Any]:
