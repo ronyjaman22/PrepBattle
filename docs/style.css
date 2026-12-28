@@ -55,10 +55,10 @@ label > input, label > textarea { margin-top: 5px; font-weight: 400; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; line-height: 1.25; }
 .brand b { display: block; font-size: 18px; }
 .brand small, .who small { color: var(--muted); font-size: 14px; }
-nav { display: grid; gap: 4px; }
-nav a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 14px; text-decoration: none; font-weight: 600; color: var(--muted); }
-nav a:hover { background: var(--alt); }
-nav a[aria-current] { background: var(--ink); color: #fff; }
+header nav { display: grid; gap: 4px; }
+header nav a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 14px; text-decoration: none; font-weight: 600; color: var(--muted); }
+header nav a:hover { background: var(--alt); }
+header nav a[aria-current] { background: var(--ink); color: #fff; }
 .badge { margin-left: auto; min-width: 25px; padding: 1px 7px; border-radius: 99px; background: var(--bad); color: #fff; font-size: 14px; text-align: center; }
 .who { margin-top: auto; padding: 0 8px; }
 .who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -137,7 +137,13 @@ details { margin-top: 22px; } summary { margin-bottom: 12px; color: var(--muted)
 .bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 12px 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .chip { min-height: 38px; padding: 5px 16px; }
-.chip[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.chip:is([aria-pressed=true], [aria-current=page]) { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+/* Things to learn */
+a.chip { display: inline-flex; }
+.pdf { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+a.pdf { margin-top: 6px; color: var(--brand); }
+.short { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Live exams */
 h2.first { margin: 22px 0 12px; }
@@ -190,11 +196,14 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } legend { padding: 0
   .frame { display: block; }
   .frame > header { position: static; height: auto; flex-direction: row; align-items: center; justify-content: space-between; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line); }
   .who { margin: 0; padding: 0; } .who small { display: none; } .who button { margin: 0; }
-  nav { position: fixed; inset: auto 0 0; z-index: 5; grid-template-columns: repeat(7, auto); gap: 0; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
-  nav a { position: relative; flex-direction: column; gap: 3px; padding: 6px 3px; font-size: 12px; line-height: 1.2; text-align: center; }
+  header nav { position: fixed; inset: auto 0 0; z-index: 5; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 5px 6px calc(5px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
+  header nav a { position: relative; flex-direction: column; gap: 1px; padding: 4px 2px; font-size: 12.5px; line-height: 1.25; text-align: center; white-space: nowrap; }
+  header nav a svg { width: 18px; height: 18px; }
   .badge { position: absolute; top: 1px; right: 12%; min-width: 20px; padding: 0 5px; font-size: 13px; }
   main { padding: 20px 14px 110px; }
   h1 { font-size: 24px; }
+  .saved:has(.actions) { flex-wrap: wrap; }
+  .saved:has(.actions) > div:first-child, .saved .actions { flex-basis: 100%; }
   .steps, .sources { grid-template-columns: 1fr; }
   .exams { columns: 1; }
   .tiles { grid-template-columns: 1fr 1fr; }

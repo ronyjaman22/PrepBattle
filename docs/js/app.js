@@ -23,7 +23,8 @@ const n = (count, unit) => `${bn(count)}${unit}`;
 
 // ------------------------------------------------------------- what is loaded
 
-const SOURCES = { questions: api.questions.all, circulars: api.circulars.all, written: api.written.all, live: api.live.all, notices: api.notices.all, reports: api.reports.open };
+const SOURCES = { questions: api.questions.all, circulars: api.circulars.all, written: api.written.all, live: api.live.all, notices: api.notices.all, reports: api.reports.open,
+  card: api.items("card").all, word: api.items("word").all, affair: api.items("affair").all, note: api.notes.all };
 const FRESH = 2 * 60000;
 let loaded = {};
 /** What the database has, asked again when the last answer is a few minutes old. */
@@ -44,10 +45,18 @@ const PAGES = {
   home: { name: "সারসংক্ষেপ", icon: "house", show: homePage },
   questions: { name: "প্রশ্ন", icon: "exam", show: questionsPage },
   live: { name: "লাইভ পরীক্ষা", icon: "live", show: (part) => livePage(part) },
+  card: { name: "পড়ার জিনিস", icon: "books", show: () => itemsPage("card") },
   notices: { name: "নোটিশ", icon: "bell", show: noticesPage },
   circulars: { name: "সার্কুলার", icon: "megaphone", show: circularsPage },
   written: { name: "লিখিত প্রশ্ন", icon: "pen", show: writtenPage },
   reports: { name: "রিপোর্ট", icon: "flag", show: reportsPage },
+};
+/** The parts of "পড়ার জিনিস". Those after the first have no link of their own in the menu. */
+const SHELF = { card: "মুখস্থ কার্ড", word: "Vocabulary", affair: "সাম্প্রতিক", note: "নোট ও PDF" };
+const INNER = {
+  word: { ...PAGES.card, show: () => itemsPage("word") },
+  affair: { ...PAGES.card, show: () => itemsPage("affair") },
+  note: { ...PAGES.card, show: notesPage },
 };
 
 const go = (page) => {
@@ -85,10 +94,11 @@ const countReports = () =>
 /** Draws the page of the address. A page that is slow must not cover a later one. */
 async function showPage() {
   const [id, part] = location.hash.slice(1).split("/");
-  const page = PAGES[id] ?? PAGES.home;
+  const page = PAGES[id] ?? INNER[id] ?? PAGES.home;
+  const link = id in INNER ? PAGES.card : page;
   const mine = ++visit;
   for (const a of root.querySelectorAll("nav a")) {
-    a.toggleAttribute("aria-current", (PAGES[a.dataset.page] ?? PAGES.home) === page);
+    a.toggleAttribute("aria-current", (PAGES[a.dataset.page] ?? PAGES.home) === link);
   }
   document.title = `${page.name}, PrepBattle অ্যাডমিন`;
   main.replaceChildren(h("h1", {}, page.name), h("p.muted", { role: "status" }, "আনা হচ্ছে..."));
@@ -377,11 +387,11 @@ async function editQuestion(q, afterwards = () => {}) {
 
 // ------------------------------------------------------ circulars and written
 
-function savedCard(name, title, lines, source, id) {
+function savedCard(name, title, lines, source, id, quote = title) {
   const remove = h("button.plain", {
     type: "button",
     onclick: async () => {
-      if (!(await confirmDelete("মুছে ফেলবেন?", title, "সব ছাত্রের অ্যাপ থেকে সরে যাবে। মুছলে আর ফেরানো যাবে না।"))) return;
+      if (!(await confirmDelete("মুছে ফেলবেন?", quote, "সব ছাত্রের অ্যাপ থেকে সরে যাবে। মুছলে আর ফেরানো যাবে না।"))) return;
       await busy(remove, async () => {
         await source.remove(id);
         toast("মোছা হয়েছে।");
@@ -457,6 +467,152 @@ async function writtenPage() {
       h("p.muted", {}, `${examName.get(p.track_id) ?? p.track_id}, ${n(p.questions.length, "টি")} প্রশ্ন, ${n(p.questions.filter((q) => q.answer).length, "টির")} উত্তর আছে`),
     ], api.written, p.id)),
     all.length ? "" : empty("এখনো কোনো লিখিত প্রশ্ন নেই।"),
+  ];
+}
+
+// ---------------------------------------------- cards, words, current affairs
+
+const shelfTabs = (open) => h("nav.chips", { "aria-label": "পড়ার জিনিস" }, Object.entries(SHELF).map(([id, name]) =>
+  h("a.button.chip", { href: `#${id}`, "aria-current": id === open && "page" }, name)));
+const forWhom = (track) => (track ? examName.get(track) ?? track : "সব পরীক্ষা");
+const sectionName = new Map(Object.entries(sheets.SECTIONS).map(([name, id]) => [id, name]));
+
+const ITEMS = {
+  card: {
+    note: "ছাত্র সামনের লেখা দেখে মনে করে, উল্টে মিলিয়ে নেয়। প্রশ্নব্যাংকের প্রশ্ন থেকে কার্ড নিজে থেকেই হয়।",
+    under: (r) => [r.more.deck, forWhom(r.track_id ?? r.track)].filter(Boolean).join(", "),
+  },
+  word: {
+    note: "আপনার দেওয়া শব্দ। দৈনিক পত্রিকার শব্দ অ্যাপে নিজে থেকেই আসে।",
+    under: (r) => [r.more.pos, r.more.synonyms && `Synonym: ${r.more.synonyms}`, r.more.antonym && `Antonym: ${r.more.antonym}`, r.more.seen].filter(Boolean).join(", "),
+  },
+  affair: {
+    note: "আপনার দেওয়া তথ্য। দৈনিক পত্রিকার জরুরি তথ্য অ্যাপে নিজে থেকেই আসে।",
+    under: (r) => [r.day && dayBn(r.day), sectionName.get(r.more.section), r.more.source].filter(Boolean).join(", "),
+  },
+};
+const itemLines = (kind, r) => [
+  h("p", {}, rich(r.back)),
+  [r.more.hint, r.more.meaning_en, r.more.example_en, r.more.example_bn, r.more.detail].filter(Boolean).map((t) => h("p.muted.small.lines", {}, rich(t))),
+  h("p.muted.small", {}, ITEMS[kind].under(r)),
+];
+
+async function itemsPage(kind) {
+  const all = await get(kind);
+  const folded = new Map(all.map((r) => [r.id, sheets.fold([r.front, r.back, r.more.deck ?? ""].join(" "))]));
+  const list = h("div");
+  let [text, shown] = ["", SHOWN];
+  const draw = () => {
+    const found = all.filter((r) => folded.get(r.id).includes(sheets.fold(text)));
+    list.replaceChildren(
+      all.length ? h("p.muted", { role: "status" }, n(found.length, "টি")) : "",
+      ...found.slice(0, shown).map((r) => savedCard(kind, rich(r.front), itemLines(kind, r), api.items(kind), r.id, r.front)),
+      found.length > shown
+        ? h("button", { type: "button", onclick: () => ((shown += SHOWN), draw()) }, icon("more"), "আরও দেখুন")
+        : found.length ? "" : empty(all.length ? "এমন কিছু নেই।" : "এখনো কিছু যোগ করা হয়নি।"));
+  };
+  draw();
+  return [
+    pageHead(SHELF[kind], ITEMS[kind].note, addButton(kind)),
+    shelfTabs(kind),
+    all.length > 10 ? h("div.filters", {}, h("label.search", {}, icon("search"), h("input", {
+      type: "search", placeholder: "খুঁজুন", "aria-label": "খুঁজুন", oninput: (e) => ((text = e.target.value), (shown = SHOWN), draw()),
+    }))) : "",
+    list,
+  ];
+}
+
+const sizeOf = (bytes) => (bytes < 1024 * 1024 ? `${bn(Math.max(1, Math.round(bytes / 1024)))} KB` : `${bn((bytes / 1024 / 1024).toFixed(1))} MB`);
+
+/** The form for a new note, or for changing [had]. */
+function noteForm(subjects, had, done) {
+  const title = h("input", { required: true, maxlength: 150, value: had?.title ?? "" });
+  const subject = h("input", { required: true, maxlength: 80, list: "subjects", value: had?.subject ?? "" });
+  const body = h("textarea", { rows: had ? 12 : 7, maxlength: 60000, value: had?.body ?? "" });
+  const track = h("select", {}, h("option", { value: "" }, "সব পরীক্ষা"), catalogue.exams.map((e) => h("option", { value: e.id }, e.name)));
+  track.value = had?.track_id ?? "";
+  const wrong = h("p.error", { role: "alert" });
+  const send = h("button.main", { type: "submit" }, had ? "সেভ করুন" : "প্রকাশ করুন");
+  let kept = had?.file_path ? { path: had.file_path, size: had.file_size } : null;
+  let file = null;
+  const shown = h("div");
+  const input = h("input", {
+    type: "file", accept: "application/pdf,.pdf", hidden: true,
+    onchange: async () => {
+      const chosen = input.files[0];
+      input.value = "";
+      if (!chosen) return;
+      const start = new TextDecoder("latin1").decode(await chosen.slice(0, 1024).arrayBuffer());
+      wrong.textContent = !start.includes("%PDF-") ? "ফাইলটা PDF নয়।"
+        : chosen.size > api.notes.MOST ? `ফাইলটা ${sizeOf(chosen.size)}। ২০ MB-এর বেশি হলে নেওয়া যায় না।` : "";
+      if (!wrong.textContent) file = chosen;
+      drawFile();
+    },
+  });
+  const drawFile = () => shown.replaceChildren(h("div.actions", {},
+    (file || kept) && h("span.pdf", {}, icon("pdf"), file ? `${file.name}, ${sizeOf(file.size)}` : `আগের PDF, ${sizeOf(kept.size)}`),
+    h("button", { type: "button", onclick: () => input.click() }, icon("upload"), file || kept ? "PDF বদলান" : "PDF বেছে নিন"),
+    (file || kept) && h("button.plain", { type: "button", onclick: () => ((file = kept = null), drawFile()) }, icon("trash"), "PDF সরান")));
+  drawFile();
+  return h(had ? "form" : "form.card", {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const clean = (el) => el.value.normalize("NFC").trim();
+      wrong.textContent = clean(title).length < 3 ? "শিরোনাম অন্তত ৩ অক্ষরের লিখুন।"
+        : !clean(subject) ? "বিষয় লিখুন।"
+          : !clean(body) && !file && !kept ? "লেখা অথবা PDF, অন্তত একটা দিন।" : "";
+      if (wrong.textContent) return;
+      send.disabled = true;
+      send.replaceChildren(file ? "PDF উঠছে, পাতা বন্ধ করবেন না..." : "জমা হচ্ছে...");
+      try {
+        await api.notes.save({
+          title: clean(title), subject: clean(subject), body: sheets.plainDollars(clean(body)), track_id: track.value || null,
+          file_path: kept?.path ?? null, file_size: kept?.size ?? null,
+        }, file, had);
+        toast(had ? "সেভ হয়েছে।" : "প্রকাশ হয়েছে। ছাত্ররা অ্যাপ খুললেই পাবে।");
+        done?.();
+        await refreshPage("note");
+      } catch (error) {
+        wrong.textContent = error.message;
+        send.disabled = false;
+        send.replaceChildren(had ? "সেভ করুন" : "প্রকাশ করুন");
+      }
+    },
+  },
+  h("datalist", { id: "subjects" }, subjects.map((s) => h("option", { value: s }))),
+  h("label", {}, "শিরোনাম", title),
+  h("div.fields", {}, h("label", {}, "বিষয়", subject), h("label", {}, "কোন পরীক্ষা", track)),
+  h("label", {}, "নোটের লেখা, শুধু PDF দিলে ফাঁকা রাখুন", body),
+  h("p.muted.small", {}, "লাইনের শুরুতে # দিলে সেটা শিরোনাম হয়, - দিলে তালিকা। সূত্র $ চিহ্নের ভেতরে লিখুন।"),
+  h("div", {}, shown, input),
+  wrong,
+  h("div.actions", {}, done && h("button", { type: "button", onclick: done }, "বাতিল"), send));
+}
+
+async function notesPage() {
+  const all = await get("note");
+  const subjects = [...new Set([...all.map((r) => r.subject), ...catalogue.topics.map((t) => t.subject)])];
+  const card = (r) => {
+    const box = savedCard("note", r.title, [
+      r.body && h("p.muted.small.lines.short", {}, r.body.slice(0, 220)),
+      h("p.muted", {}, `${r.subject}, ${forWhom(r.track_id)}`),
+      r.file_path && h("a.pdf", { href: api.notes.fileUrl(r.file_path), target: "_blank", rel: "noopener" }, icon("pdf"), `PDF, ${sizeOf(r.file_size)}`),
+    ], api.notes, r.id);
+    box.append(h("div.actions", {}, h("button.plain", {
+      type: "button",
+      onclick: () => dialog("নোট ঠিক করুন", (close) => [noteForm(subjects, r, () => close(true))]),
+    }, icon("pen"), "ঠিক করুন"), box.lastChild));
+    return box;
+  };
+  const used = all.reduce((sum, r) => sum + (r.file_size ?? 0), 0);
+  return [
+    pageHead(SHELF.note, "নোট এখানেই লিখতে পারেন, অথবা PDF দিতে পারেন। শুধু নিজের বানানো বা অনুমতি আছে এমন PDF দিন।"),
+    shelfTabs("note"),
+    noteForm(subjects),
+    all.length ? h("h2", {}, "প্রকাশ করা নোট") : "",
+    used ? h("p.muted", {}, `সব PDF মিলিয়ে ${sizeOf(used)}। Supabase-এর ফ্রি প্ল্যানে মোট ১ GB রাখা যায়।`) : "",
+    ...all.map(card),
+    all.length ? "" : empty("এখনো কোনো নোট প্রকাশ করা হয়নি।"),
   ];
 }
 
@@ -589,6 +745,21 @@ const KINDS = {
   },
 };
 
+const studyKind = (kind, unit, fillNote) => ({
+  title: `এক্সেল দিয়ে ${SHELF[kind]} যোগ`, unit, form: `PrepBattle-${kind}.xlsx`,
+  formNote: "সব ঘর সাজানো আছে, পাশে একটা নমুনাও আছে।",
+  fill: "ফর্মে লিখুন", fillNote,
+  async check(name, bytes) {
+    const rows = await sheets.readStudy(kind, name, bytes, today());
+    const changed = sheets.mergeStudy(rows, await api.items(kind).all());
+    return { rows, save: () => api.items(kind).save(changed) };
+  },
+  line: (r) => [h("p.stem", {}, rich(r.front || "(ফাঁকা)")), r.status !== "error" && itemLines(kind, r)],
+});
+KINDS.card = studyKind("card", "কার্ড", "প্রতি সারিতে একটি কার্ড: সামনে যা দেখে মনে করবে, পেছনে উত্তর। একই সেটের নাম বারবার লিখতে হয় না।");
+KINDS.word = studyKind("word", "শব্দ", "প্রতি সারিতে একটি শব্দ বা idiom আর তার বাংলা অর্থ। বাকি ঘর যতটা জানা আছে।");
+KINDS.affair = studyKind("affair", "তথ্য", "প্রতি সারিতে একটি তথ্য, প্রশ্ন আর উত্তর হিসেবে, সঙ্গে ঘটনার তারিখ।");
+
 const livePage = livePages({
   get, pageHead, empty, busy, refreshPage, catalogue,
   go: (page, ...stale) => {
@@ -686,7 +857,7 @@ async function uploadPage(id) {
   step(2, kind.fill, kind.fillNote),
   step(3, "আপলোড করুন", "আগে মিলিয়ে দেখাবে কোন সারিতে কী ভুল। আপনি বললে তবেই জমা হবে।", [choose, input]));
 
-  return [h("a.back", { href: `#${id}` }, icon("left"), PAGES[id].name), h("h1", {}, kind.title), steps, result];
+  return [h("a.back", { href: `#${id}` }, icon("left"), SHELF[id] ?? PAGES[id].name), h("h1", {}, kind.title), steps, result];
 }
 
 // -------------------------------------------------------------------- sign-in

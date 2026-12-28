@@ -20,7 +20,7 @@ export function h(what, props = {}, ...children) {
 const ICONS = {
   house: 0xe2c2, exam: 0xe742, megaphone: 0xe324, pen: 0xe3ac, flag: 0xe244, upload: 0xe4c0, download: 0xe20c,
   trash: 0xe4a6, search: 0xe30c, check: 0xe182, done: 0xe184, warning: 0xe4e0, close: 0xe4f6, left: 0xe058,
-  more: 0xe136, refresh: 0xe094, person: 0xe4c2, live: 0xe0f2, plus: 0xe3d4, bell: 0xe0ce,
+  more: 0xe136, refresh: 0xe094, person: 0xe4c2, live: 0xe0f2, plus: 0xe3d4, bell: 0xe0ce, books: 0xe758, pdf: 0xe702,
 };
 export const icon = (name) => h("span.icon", { "aria-hidden": "true" }, String.fromCodePoint(ICONS[name]));
 

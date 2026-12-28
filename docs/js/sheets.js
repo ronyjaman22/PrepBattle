@@ -1,5 +1,5 @@
-// What the owner's Excel files hold: questions, job circulars and written
-// papers. Each row comes back with what is wrong with it, if anything.
+// What the owner's Excel files hold: questions, job circulars, written
+// papers, and what there is to learn by heart. Each row comes back with what is wrong with it, if anything.
 // The forms are made by scripts/build_admin_site.py, and
 // autopilot_engine/tests/test_admin_site.py checks both read alike.
 import { BadFile, readCsv, readWorkbook } from "./xlsx.js";
@@ -626,6 +626,135 @@ export function mergeWritten(rows, saved, now) {
       questions: [...questions.values()].sort(byNumber),
       updated_at: now,
     });
+  }
+  return changed;
+}
+
+// ------------------------------------- memory cards, words, current affairs
+
+export const SECTIONS = {
+  "বাংলাদেশ": "bangladesh", "আন্তর্জাতিক": "world", "অর্থনীতি": "economy", "শিক্ষা": "education",
+  "বিজ্ঞান ও প্রযুক্তি": "science", "খেলা": "sports", "চাকরি": "job",
+};
+const SECTION_KEYS = new Map(Object.entries(SECTIONS).flatMap(([name, id]) => [[fold(name), id], [id, id]]));
+const EVERY_EXAM = "সব পরীক্ষা";
+
+/** [known]: the columns a file of this kind is told by. [repeats]: left blank, they are as in the row above. */
+const STUDY = {
+  card: {
+    columns: {
+      track: ["কোন পরীক্ষা", false],
+      deck: ["সেটের নাম", true],
+      front: ["সামনের লেখা", true],
+      back: ["পেছনের লেখা", true],
+      hint: ["মনে রাখার কৌশল", false],
+    },
+    known: ["front", "back"], repeats: ["track", "deck"], more: ["deck", "hint"],
+    sheet: "কার্ড", unit: "কার্ড",
+  },
+  word: {
+    columns: {
+      front: ["শব্দ", true],
+      back: ["বাংলা অর্থ", true],
+      pos: ["Part of speech", false],
+      meaning_en: ["English meaning", false],
+      synonyms: ["Synonym", false],
+      antonym: ["Antonym", false],
+      example_en: ["উদাহরণ বাক্য", false],
+      example_bn: ["বাক্যের অর্থ", false],
+      seen: ["কোন পরীক্ষায় এসেছে", false],
+    },
+    known: ["front", "back"], repeats: [], more: ["pos", "meaning_en", "synonyms", "antonym", "example_en", "example_bn", "seen"],
+    sheet: "শব্দ", unit: "শব্দ",
+  },
+  affair: {
+    columns: {
+      day: ["তারিখ", true],
+      section: ["বিভাগ", true],
+      front: ["প্রশ্ন", true],
+      back: ["উত্তর", true],
+      detail: ["বিস্তারিত", false],
+      source: ["সূত্র", false],
+    },
+    known: ["section", "front", "back"], repeats: ["day", "section"], more: ["section", "detail", "source"],
+    sheet: "সাম্প্রতিক", unit: "তথ্য",
+  },
+};
+const ROOM = { front: 2000, back: 4000 };
+
+function studyRow(kind, { number, cells }, above, today) {
+  const { columns, repeats, more } = STUDY[kind];
+  const errors = [];
+  const { day: dayCell, ...others } = cells;
+  const got = takeText(others, Object.fromEntries(Object.entries(columns).filter(([k]) => k !== "day")), errors);
+  if ("day" in columns) {
+    const [day, problem] = dateOf(dayCell);
+    got.day = day;
+    if (problem) errors.push(`${columns.day[0]}: ${problem}`);
+  }
+  // A date that could not be read must not turn into that of the row above.
+  if (!errors.length) {
+    for (const key of repeats) got[key] ||= above[key] ?? "";
+  }
+  for (const key of repeats) above[key] = got[key];
+  checkBlanks(got, columns, errors);
+
+  const row = { row: number, status: "new", errors, kind, track: "", day: got.day || null, front: plainDollars(got.front), back: plainDollars(got.back), more: {} };
+  for (const key of more) if (got[key]) row.more[key] = plainDollars(got[key]);
+  if (got.track && fold(got.track) !== fold(EVERY_EXAM)) {
+    row.track = TRACK_KEYS.get(squeeze(got.track)) ?? "";
+    if (!row.track) errors.push(`“${got.track}” নামে কোনো পরীক্ষা নেই, এর একটা লিখুন: ${[EVERY_EXAM, ...Object.keys(TRACKS)].join(", ")}`);
+  }
+  if (got.section) {
+    row.more.section = SECTION_KEYS.get(fold(got.section)) ?? "";
+    if (!row.more.section) errors.push(`“${got.section}” নামে কোনো বিভাগ নেই, এর একটা লিখুন: ${Object.keys(SECTIONS).join(", ")}`);
+  }
+  if (row.day > today) errors.push(`তারিখ ${dayBn(row.day)} এখনো আসেনি, সাল দেখে নিন`);
+  for (const [key, most] of Object.entries(ROOM)) {
+    if (row[key].length > most) errors.push(`${columns[key][0]}: ${most} অক্ষরের বেশি লেখা যায় না`);
+  }
+  if (inOldFont([row.front, row.back, ...Object.values(row.more)].join(" "))) errors.push(OLD_FONT);
+  return row;
+}
+
+/** Rows of cards, words or facts, by [kind]. */
+export async function readStudy(kind, name, bytes, today) {
+  const { columns, known, sheet, unit } = STUDY[kind];
+  const lines = await tableRows(name, bytes, columns, known, {
+    noHeader: "ফাইলে এই ফর্মের শিরোনামগুলো পাওয়া যায়নি। আগে এই পাতার ফর্ম নামিয়ে সেটাতেই লিখুন।",
+    empty: `ফাইলে কিছু লেখা নেই। “${sheet}” শিটে লিখে সেভ করে আবার দিন।`,
+    unit,
+    most: 2000,
+  });
+  const above = {};
+  const first = new Map();
+  const rows = lines.map((line) => studyRow(kind, line, above, today));
+  for (const row of rows) {
+    if (!row.errors.length) {
+      const same = kind === "card" ? [row.track, fold(row.more.deck), fold(row.front)] : [fold(row.front)];
+      row.id = `${kind}_${(await hash("SHA-1", same.join("|"))).slice(0, 16)}`;
+      const twin = first.get(row.id);
+      if (twin) row.errors.push(`${twin.row} নম্বর সারিতে একই ${unit} আছে`);
+      else first.set(row.id, row);
+    }
+    if (row.errors.length) row.status = "error";
+  }
+  return rows;
+}
+
+/** Sets each row's status, and returns what has to be saved. */
+export function mergeStudy(rows, saved) {
+  const old = new Map(saved.map((s) => [s.id, s]));
+  const changed = [];
+  for (const row of rows) {
+    if (row.status === "error") continue;
+    const had = old.get(row.id);
+    const item = { id: row.id, kind: row.kind, track_id: row.track || null, front: row.front, back: row.back, more: row.more, day: row.day, place: row.row };
+    const keys = had && new Set([...Object.keys(item.more), ...Object.keys(had.more)]);
+    const kept = had && ["track_id", "front", "back", "day"].every((k) => (item[k] ?? null) === (had[k] ?? null)) &&
+      [...keys].every((k) => item.more[k] === had.more[k]);
+    row.status = !had ? "new" : kept ? "same" : "update";
+    if (!kept) changed.push(item);
   }
   return changed;
 }

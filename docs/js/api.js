@@ -39,7 +39,7 @@ function keep(answer) {
   else localStorage.removeItem(KEPT);
 }
 
-async function send(method, path, { body, token, prefer } = {}) {
+async function send(method, path, { body, file, token, prefer } = {}) {
   let response;
   try {
     response = await fetch(URL_BASE + path, {
@@ -48,10 +48,11 @@ async function send(method, path, { body, token, prefer } = {}) {
         apikey: PUBLIC_KEY,
         ...(token && { Authorization: `Bearer ${token}` }),
         ...(body !== undefined && { "Content-Type": "application/json" }),
+        ...(file && { "Content-Type": file.type }),
         ...(prefer && { Prefer: prefer }),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(60000),
+      body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
+      signal: AbortSignal.timeout(file ? 600000 : 60000),
     });
   } catch {
     throw new ApiError("ডাটাবেসে পৌঁছানো যাচ্ছে না। ইন্টারনেট দেখে আবার চেষ্টা করুন।");
@@ -70,6 +71,12 @@ async function send(method, path, { body, token, prefer } = {}) {
   }
   if (path.includes("notices") && ["PGRST205", "42P01"].includes(data?.code)) {
     throw new ApiError("ডাটাবেসে নোটিশের ব্যবস্থা এখনো বসেনি। Supabase-এর SQL Editor-এ 009_merit_list.sql একবার চালান।", response.status);
+  }
+  if (/study_(items|notes)/.test(path) && ["PGRST205", "42P01"].includes(data?.code)) {
+    throw new ApiError("ডাটাবেসে পড়ার জিনিস রাখার ব্যবস্থা এখনো বসেনি। Supabase-এর SQL Editor-এ 010_study_shelf.sql একবার চালান।", response.status);
+  }
+  if (path.startsWith("/storage/") && data?.message === "Bucket not found") {
+    throw new ApiError("PDF রাখার জায়গা এখনো বসেনি। Supabase-এর SQL Editor-এ 010_study_shelf.sql একবার চালান।", response.status);
   }
   if (["PGRST205", "PGRST204", "42P01", "42703", "42501"].includes(data?.code)) {
     throw new ApiError("ডাটাবেসে এই কাজের অনুমতি নেই। Supabase-এর SQL Editor-এ 006_admin_login.sql চালানো হয়েছে কি না দেখুন।", response.status);
@@ -127,8 +134,9 @@ function renew() {
   return renewing;
 }
 
-async function rest(method, path, options = {}) {
-  const url = `/rest/v1/${path}`;
+const rest = (method, path, options) => signed(method, `/rest/v1/${path}`, options);
+
+async function signed(method, url, options = {}) {
   const again = async () => {
     try {
       await renew();
@@ -266,6 +274,48 @@ export const notices = {
   all: () => all("notices?select=id,track_id,title_bn,body_bn,created_at&order=created_at.desc,id"),
   add: (notice) => rest("POST", "notices", { body: notice, prefer: "return=minimal" }),
   remove: (id) => changeOne("DELETE", `notices?id=${eq(id)}&select=id`),
+};
+
+/** Memory cards, words and current affairs: [kind] is card, word or affair. */
+export const items = (kind) => ({
+  all: () => all(`study_items?select=id,kind,track_id,front,back,more,day,place,updated_at&kind=${eq(kind)}&order=updated_at.desc,place,id`),
+  async save(rows) {
+    for (const some of parts(rows, 300)) await merge("study_items?on_conflict=id", some);
+  },
+  remove: (id) => changeOne("DELETE", `study_items?id=${eq(id)}&select=id`),
+});
+
+const FILES = "/storage/v1/object";
+const dropFile = (path) => signed("DELETE", `${FILES}/study-notes/${path}`);
+
+export const notes = {
+  MOST: 20 * 1024 * 1024,
+  all: () => all("study_notes?select=*&order=updated_at.desc,id"),
+  fileUrl: (path) => `${URL_BASE}${FILES}/public/study-notes/${path}`,
+
+  /** Keeps [note]; [file] takes the place of the PDF of [had], and with [note.file_path] null that one goes. */
+  async save(note, file, had) {
+    let path = null;
+    if (file) {
+      path = `${crypto.randomUUID()}.pdf`;
+      await signed("POST", `${FILES}/study-notes/${path}`, { file: new Blob([file], { type: "application/pdf" }) });
+      note = { ...note, file_path: path, file_size: file.size };
+    }
+    try {
+      if (had) await changeOne("PATCH", `study_notes?id=${eq(had.id)}&select=id`, note);
+      else await rest("POST", "study_notes", { body: note, prefer: "return=minimal" });
+    } catch (e) {
+      if (path) await dropFile(path).catch(() => {});
+      throw e;
+    }
+    // One left over takes room, but no student sees it.
+    if (had?.file_path && had.file_path !== note.file_path) await dropFile(had.file_path).catch(() => {});
+  },
+
+  async remove(id) {
+    const { file_path } = await changeOne("DELETE", `study_notes?id=${eq(id)}&select=id,file_path`);
+    if (file_path) await dropFile(file_path).catch(() => {});
+  },
 };
 
 export const reports = {
