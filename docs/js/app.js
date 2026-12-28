@@ -24,7 +24,7 @@ const n = (count, unit) => `${bn(count)}${unit}`;
 // ------------------------------------------------------------- what is loaded
 
 const SOURCES = { questions: api.questions.all, circulars: api.circulars.all, written: api.written.all, live: api.live.all, notices: api.notices.all, reports: api.reports.open,
-  card: api.items("card").all, word: api.items("word").all, affair: api.items("affair").all, note: api.notes.all };
+  card: api.items("card").all, word: api.items("word").all, affair: api.items("affair").all, note: api.notes.all, video: api.videos.all };
 const FRESH = 2 * 60000;
 let loaded = {};
 /** What the database has, asked again when the last answer is a few minutes old. */
@@ -45,6 +45,7 @@ const PAGES = {
   home: { name: "সারসংক্ষেপ", icon: "house", show: homePage },
   questions: { name: "প্রশ্ন", icon: "exam", show: questionsPage },
   live: { name: "লাইভ পরীক্ষা", icon: "live", show: (part) => livePage(part) },
+  video: { name: "ভিডিও", icon: "video", show: videosPage },
   card: { name: "পড়ার জিনিস", icon: "books", show: () => itemsPage("card") },
   notices: { name: "নোটিশ", icon: "bell", show: noticesPage },
   circulars: { name: "সার্কুলার", icon: "megaphone", show: circularsPage },
@@ -613,6 +614,102 @@ async function notesPage() {
     used ? h("p.muted", {}, `সব PDF মিলিয়ে ${sizeOf(used)}। Supabase-এর ফ্রি প্ল্যানে মোট ১ GB রাখা যায়।`) : "",
     ...all.map(card),
     all.length ? "" : empty("এখনো কোনো নোট প্রকাশ করা হয়নি।"),
+  ];
+}
+
+// --------------------------------------------------------------------- videos
+
+const thumbnail = (id) => h("img", { src: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, alt: "", width: 160, height: 90 });
+
+/** The form for a new video, or for changing [had]. The link alone is enough: YouTube tells the title. */
+function videoForm(all, had, done) {
+  const link = h("input", { required: true, inputmode: "url", autocomplete: "off", placeholder: "https://youtu.be/...", value: had ? `https://youtu.be/${had.youtube_id}` : "" });
+  const title = h("input", { required: true, maxlength: 150, value: had?.title ?? "" });
+  const subject = h("input", { maxlength: 80, list: "video-subjects", value: had?.subject ?? "" });
+  const track = h("select", {}, h("option", { value: "" }, "সব পরীক্ষা"), catalogue.exams.map((e) => h("option", { value: e.id }, e.name)));
+  track.value = had?.track_id ?? "";
+  const wrong = h("p.error", { role: "alert" });
+  const send = h("button.main", { type: "submit" }, had ? "সেভ করুন" : "যোগ করুন");
+  const picture = h("div.thumb", { hidden: !had }, had && thumbnail(had.youtube_id));
+  let [id, filled, checked] = [had?.youtube_id ?? null, "", had ? Promise.resolve(true) : null];
+
+  /** Looks at the link; true when that video can be added. */
+  const look = async () => {
+    const mine = (id = api.youtubeId(link.value));
+    picture.hidden = !id;
+    picture.replaceChildren(id ? thumbnail(id) : "");
+    wrong.textContent = !link.value.trim() ? "" : !id ? "এটা YouTube ভিডিওর লিংক নয়।"
+      : all.some((v) => v.youtube_id === id && v.id !== had?.id) ? "এই ভিডিও আগেই যোগ করা আছে।" : "";
+    if (!id || wrong.textContent) return false;
+    try {
+      const name = await api.youtubeTitle(id);
+      if (mine !== id) return false;
+      if (name && (!title.value.trim() || title.value === filled)) title.value = filled = name.normalize("NFC").trim().slice(0, 150);
+      return true;
+    } catch (e) {
+      if (mine === id) wrong.textContent = e.message;
+      return false;
+    }
+  };
+  link.addEventListener("input", () => (checked = look()));
+
+  return h(had ? "form" : "form.card", {
+    // The browser's own check would stop a press made before the title came.
+    novalidate: true,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      if (!link.value.trim()) return void (wrong.textContent = "ভিডিওর লিংক দিন।");
+      send.disabled = true;
+      try {
+        if (!(await (checked ??= look()))) {
+          wrong.textContent ||= "লিংকটা আবার দেখুন।";
+          checked = null;
+          return;
+        }
+        const name = title.value.normalize("NFC").trim();
+        if (!name) return void (wrong.textContent = "শিরোনাম লিখুন।");
+        wrong.textContent = "";
+        await api.videos.save({ youtube_id: id, title: name, subject: subject.value.normalize("NFC").trim(), track_id: track.value || null }, had);
+        toast(had ? "সেভ হয়েছে।" : "যোগ হয়েছে। ছাত্ররা অ্যাপ খুললেই পাবে।");
+        done?.();
+        await refreshPage("video");
+      } catch (error) {
+        wrong.textContent = error.message;
+      } finally {
+        send.disabled = false;
+      }
+    },
+  },
+  h("datalist", { id: "video-subjects" }, [...new Set([...all.map((v) => v.subject).filter(Boolean), ...catalogue.topics.map((t) => t.subject)])].map((s) => h("option", { value: s }))),
+  h("label", {}, "YouTube লিংক", link),
+  picture,
+  h("label", {}, "শিরোনাম, লিংক দিলে নিজে থেকেই আসে", title),
+  h("div.fields", {}, h("label", {}, "বিষয়, না লিখলেও চলে", subject), h("label", {}, "কোন পরীক্ষা", track)),
+  wrong,
+  h("div.actions", {}, done && h("button", { type: "button", onclick: done }, "বাতিল"), send));
+}
+
+async function videosPage() {
+  const all = await get("video");
+  const card = (v) => {
+    const box = savedCard("video", v.title, [
+      h("p.muted", {}, [v.subject, forWhom(v.track_id), dayOf(v.created_at)].filter(Boolean).join(", ")),
+      h("a.pdf", { href: `https://www.youtube.com/watch?v=${v.youtube_id}`, target: "_blank", rel: "noopener" }, icon("video"), "YouTube-এ দেখুন"),
+    ], api.videos, v.id);
+    box.classList.add("video");
+    box.prepend(h("div.thumb", {}, thumbnail(v.youtube_id)));
+    box.append(h("div.actions", {}, h("button.plain", {
+      type: "button",
+      onclick: () => dialog("ভিডিও ঠিক করুন", (close) => [videoForm(all, v, () => close(true))]),
+    }, icon("pen"), "ঠিক করুন"), box.lastChild));
+    return box;
+  };
+  return [
+    pageHead("ভিডিও", "YouTube-এ ভিডিও তুলে লিংকটা এখানে দিন। Public বা Unlisted হতে হবে, Private হলে চলবে না। এখান থেকে মুছলে YouTube-এ ভিডিও থেকেই যায়।"),
+    videoForm(all),
+    all.length ? h("h2", {}, `অ্যাপে আছে ${n(all.length, "টি")}`) : "",
+    ...all.map(card),
+    all.length ? "" : empty("এখনো কোনো ভিডিও যোগ করা হয়নি।"),
   ];
 }
 

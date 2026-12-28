@@ -196,7 +196,7 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } legend { padding: 0
   .frame { display: block; }
   .frame > header { position: static; height: auto; flex-direction: row; align-items: center; justify-content: space-between; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line); }
   .who { margin: 0; padding: 0; } .who small { display: none; } .who button { margin: 0; }
-  header nav { position: fixed; inset: auto 0 0; z-index: 5; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 5px 6px calc(5px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
+  header nav { position: fixed; inset: auto 0 0; z-index: 5; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 5px 6px calc(5px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
   header nav a { position: relative; flex-direction: column; gap: 1px; padding: 4px 2px; font-size: 12.5px; line-height: 1.25; text-align: center; white-space: nowrap; }
   header nav a svg { width: 18px; height: 18px; }
   .badge { position: absolute; top: 1px; right: 12%; min-width: 20px; padding: 0 5px; font-size: 13px; }
@@ -213,3 +213,13 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } legend { padding: 0
 }
 @media (max-width: 520px) { .options, .fields { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+
+/* Videos */
+.thumb { flex: none; }
+.thumb img { display: block; width: 160px; height: 90px; border-radius: 12px; background: var(--alt); object-fit: cover; }
+.video > div:nth-child(2) { flex: 1; min-width: 0; }
+@media (max-width: 860px) {
+  .video.saved { align-items: flex-start; }
+  .video.saved > .thumb:first-child { flex-basis: auto; }
+  .video .thumb img { width: 112px; height: 63px; }
+}

@@ -75,6 +75,9 @@ async function send(method, path, { body, file, token, prefer } = {}) {
   if (/study_(items|notes)/.test(path) && ["PGRST205", "42P01"].includes(data?.code)) {
     throw new ApiError("ডাটাবেসে পড়ার জিনিস রাখার ব্যবস্থা এখনো বসেনি। Supabase-এর SQL Editor-এ 010_study_shelf.sql একবার চালান।", response.status);
   }
+  if (path.includes("study_videos") && ["PGRST205", "42P01"].includes(data?.code)) {
+    throw new ApiError("ডাটাবেসে ভিডিওর ব্যবস্থা এখনো বসেনি। Supabase-এর SQL Editor-এ 012_videos.sql একবার চালান।", response.status);
+  }
   if (path.startsWith("/storage/") && data?.message === "Bucket not found") {
     throw new ApiError("PDF রাখার জায়গা এখনো বসেনি। Supabase-এর SQL Editor-এ 010_study_shelf.sql একবার চালান।", response.status);
   }
@@ -317,6 +320,53 @@ export const notes = {
     if (file_path) await dropFile(file_path).catch(() => {});
   },
 };
+
+export const videos = {
+  all: () => all("study_videos?select=*&order=created_at.desc,id"),
+
+  /** Keeps [video], in the place of [had] if there is one. */
+  async save(video, had) {
+    try {
+      if (had) await changeOne("PATCH", `study_videos?id=${eq(had.id)}&select=id`, video);
+      else await rest("POST", "study_videos", { body: video, prefer: "return=minimal" });
+    } catch (e) {
+      if (e.status === 409) throw new ApiError("এই ভিডিও আগেই যোগ করা আছে।", 409);
+      throw e;
+    }
+  },
+
+  remove: (id) => changeOne("DELETE", `study_videos?id=${eq(id)}&select=id`),
+};
+
+/** The 11 letters of a video in any of YouTube's addresses, or null. */
+export function youtubeId(text) {
+  let url;
+  try {
+    url = new URL(/^https?:\/\//i.test(text.trim()) ? text.trim() : `https://${text.trim()}`);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.replace(/^(www|m|music)\./, "");
+  const parts = url.pathname.split("/").filter(Boolean);
+  const id = host === "youtu.be" ? parts[0]
+    : !["youtube.com", "youtube-nocookie.com"].includes(host) ? null
+      : ["shorts", "live", "embed", "v"].includes(parts[0]) ? parts[1] : url.searchParams.get("v");
+  return /^[\w-]{11}$/.test(id ?? "") ? id : null;
+}
+
+/** What YouTube calls the video. Null when YouTube cannot be asked; an error when the app could not play it. */
+export async function youtubeTitle(id) {
+  let answer;
+  try {
+    answer = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`, { signal: AbortSignal.timeout(15000) });
+  } catch {
+    return null;
+  }
+  if (answer.ok) return (await answer.json()).title ?? "";
+  if ([400, 404].includes(answer.status)) throw new ApiError("YouTube-এ এই ভিডিও পাওয়া যায়নি। লিংকটা ঠিক আছে কি না দেখুন।");
+  if ([401, 403].includes(answer.status)) throw new ApiError("এই ভিডিও অ্যাপে চলবে না। YouTube-এ ভিডিওটা Private কি না, আর “Allow embedding” চালু আছে কি না দেখুন।");
+  return null;
+}
 
 export const reports = {
   open: () => all("question_reports?select=id,question_ref,stem_bn,reason_bn,created_at&resolved=is.false&order=created_at.desc,id"),
