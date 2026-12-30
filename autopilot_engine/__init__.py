@@ -1,1 +1,1 @@
-"""PrepBattle feed collector."""
+"""PrepHome feed collector."""

@@ -75,8 +75,8 @@ function frame() {
   root.replaceChildren(
     h("div.frame", {},
       h("header", {},
-        h("div.brand", {}, h("img", { src: "logo.webp", alt: "", width: 40, height: 40 }),
-          h("div", {}, h("b", {}, "PrepBattle"), h("small", {}, "অ্যাডমিন"))),
+        h("div.brand", {}, h("img", { src: "logo.webp", alt: "", width: 44, height: 44 }),
+          h("div", {}, h("b", {}, "PrepHome"), h("small", {}, "অ্যাডমিন"))),
         h("nav", { "aria-label": "পাতা" }, links),
         h("div.who", {}, h("small", { title: api.signedInAs() }, api.signedInAs()),
           h("button.plain", { type: "button", onclick: async () => (await api.signOut(), leave()) }, "লগআউট"))),
@@ -101,7 +101,7 @@ async function showPage() {
   for (const a of root.querySelectorAll("nav a")) {
     a.toggleAttribute("aria-current", (PAGES[a.dataset.page] ?? PAGES.home) === link);
   }
-  document.title = `${page.name}, PrepBattle অ্যাডমিন`;
+  document.title = `${page.name}, PrepHome অ্যাডমিন`;
   main.replaceChildren(h("h1", {}, page.name), h("p.muted", { role: "status" }, "আনা হচ্ছে..."));
   try {
     const content = part === "add" && KINDS[id] ? await uploadPage(id) : await page.show(part);
@@ -765,7 +765,7 @@ const tally = (rows, status) => rows.filter((r) => r.status === status).length;
 
 const KINDS = {
   questions: {
-    title: "এক্সেল দিয়ে প্রশ্ন যোগ", unit: "প্রশ্ন", form: "PrepBattle-Questions.xlsx",
+    title: "এক্সেল দিয়ে প্রশ্ন যোগ", unit: "প্রশ্ন", form: "PrepHome-Questions.xlsx",
     formNote: "সব ঘর সাজানো আছে। পরীক্ষা ও টপিক তালিকা থেকে বেছে নেওয়া যায়।",
     fill: "প্রশ্ন লিখুন",
     fillNote: "প্রতি সারিতে একটি প্রশ্ন, চারটি অপশন আর সঠিক উত্তর। যে টপিক বেছে নেবেন, প্রশ্ন সেখানেই যাবে। প্রশ্নে ছবি থাকলে একই সারির “ছবি” ঘরে বসান।",
@@ -804,7 +804,7 @@ const KINDS = {
     ],
   },
   circulars: {
-    title: "এক্সেল দিয়ে সার্কুলার যোগ", unit: "পদ", form: "PrepBattle-Circulars.xlsx",
+    title: "এক্সেল দিয়ে সার্কুলার যোগ", unit: "পদ", form: "PrepHome-Circulars.xlsx",
     formNote: "সব ঘর সাজানো আছে, পাশে একটা নমুনাও আছে।",
     fill: "সার্কুলার লিখুন",
     fillNote: "প্রতি সারিতে একটি পদ। একই প্রতিষ্ঠানের সব পদ অ্যাপে একটি সার্কুলারে দেখাবে।",
@@ -823,7 +823,7 @@ const KINDS = {
     ],
   },
   written: {
-    title: "এক্সেল দিয়ে লিখিত প্রশ্ন যোগ", unit: "প্রশ্ন", form: "PrepBattle-Written.xlsx",
+    title: "এক্সেল দিয়ে লিখিত প্রশ্ন যোগ", unit: "প্রশ্ন", form: "PrepHome-Written.xlsx",
     formNote: "সব ঘর সাজানো আছে, পাশে একটা নমুনাও আছে।",
     fill: "প্রশ্ন লিখুন",
     fillNote: "প্রতি সারিতে একটি প্রশ্ন। পরীক্ষার নাম, সাল ও বিষয় আগের সারির মতো হলে ফাঁকা রাখা যায়।",
@@ -843,7 +843,7 @@ const KINDS = {
 };
 
 const studyKind = (kind, unit, fillNote) => ({
-  title: `এক্সেল দিয়ে ${SHELF[kind]} যোগ`, unit, form: `PrepBattle-${kind}.xlsx`,
+  title: `এক্সেল দিয়ে ${SHELF[kind]} যোগ`, unit, form: `PrepHome-${kind}.xlsx`,
   formNote: "সব ঘর সাজানো আছে, পাশে একটা নমুনাও আছে।",
   fill: "ফর্মে লিখুন", fillNote,
   async check(name, bytes) {
@@ -973,7 +973,7 @@ function signInPage(message = "") {
   const password = h("input", { type: "password", autocomplete: "current-password", required: true });
   const wrong = h("p.error", { role: "alert" }, message);
   const enter = h("button.main", { type: "submit" }, "লগইন করুন");
-  document.title = "PrepBattle অ্যাডমিন";
+  document.title = "PrepHome অ্যাডমিন";
   root.replaceChildren(h("form.sign-in", {
     onsubmit: async (e) => {
       e.preventDefault();
@@ -989,8 +989,8 @@ function signInPage(message = "") {
       }
     },
   },
-  h("img", { src: "logo.webp", alt: "", width: 64, height: 64 }),
-  h("h1", {}, "PrepBattle অ্যাডমিন"),
+  h("img", { src: "logo.webp", alt: "", width: 80, height: 80 }),
+  h("h1", {}, "PrepHome অ্যাডমিন"),
   h("label", {}, "ইমেইল", email),
   h("label", {}, "পাসওয়ার্ড", password),
   wrong, enter));

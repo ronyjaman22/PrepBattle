@@ -249,7 +249,7 @@ export function livePages({ get, pageHead, empty, busy, refreshPage, go, catalog
             subjects),
           h("section.card", {}, h("h3", {}, "এক্সেল দিয়ে নতুন প্রশ্ন"),
             h("p.muted.small", {}, "প্রশ্ন যোগ করার সেই একই ফর্ম। নতুন প্রশ্ন পরীক্ষা শেষ হওয়া পর্যন্ত লুকানো থাকে, তারপর নিজেই প্রশ্নব্যাংকে যায়।"),
-            h("div.actions", {}, choose, h("a.button.plain", { href: "forms/questions.xlsx", download: "PrepBattle-Questions.xlsx" }, icon("download"), "ফর্ম নামান"), file),
+            h("div.actions", {}, choose, h("a.button.plain", { href: "forms/questions.xlsx", download: "PrepHome-Questions.xlsx" }, icon("download"), "ফর্ম নামান"), file),
             sheetSays)),
         h("section.card", {}, listed),
         wrong,
