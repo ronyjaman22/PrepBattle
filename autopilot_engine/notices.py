@@ -37,7 +37,7 @@ from urllib.parse import quote, urljoin, urlsplit
 MODELS = ("gemini-3.7-flash", "gemini-helium", "gemini-3-flash-preview", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite")
 A_DAY = 10  # notices read in one quota day
 TRIES = 3  # days on which a notice may fail before it is left alone
-MAX_PAGES = 14
+MAX_PAGES = 20
 MAX_BYTES = 20_000_000
 PACIFIC = timezone(timedelta(hours=-8))  # Gemini's free quota starts again at midnight there
 
@@ -151,7 +151,8 @@ def draw(pdf: bytes) -> list[Any]:
         else:
             script = Path(__file__).with_name("draw_pdf.ps1")
             command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), str(source), folder, str(MAX_PAGES + 1)]
-        subprocess.run(command, check=True, capture_output=True, timeout=180)
+        # pdftoppm also ends with an error over a flaw that did not keep it from drawing the pages.
+        done = subprocess.run(command, capture_output=True, timeout=180)
         pages = []
         for path in sorted(Path(folder).glob("p*.png")):
             with Image.open(path) as image:
@@ -159,7 +160,9 @@ def draw(pdf: bytes) -> list[Any]:
                 if grey.width != 1500:
                     grey = grey.resize((1500, round(grey.height * 1500 / grey.width)))
                 pages.append(grey)
-    if not pages or len(pages) > MAX_PAGES:
+    if not pages:
+        raise ValueError("no pages: " + done.stderr.decode("utf-8", "replace").strip()[:80])
+    if len(pages) > MAX_PAGES:
         raise ValueError(f"{len(pages)} pages")
     return pages
 

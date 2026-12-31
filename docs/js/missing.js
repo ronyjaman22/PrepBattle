@@ -54,7 +54,7 @@ const REASONS = {
   "closed already": "আবেদনের সময় শেষ।",
   "the posts are not certain": "পদ বা পদসংখ্যা পরিষ্কার পড়া যায়নি।",
   "only a change to an earlier notice": "এটা শুধু সময় বাড়ানো বা সংশোধনের নোটিশ। মূল বিজ্ঞপ্তিটাও সাথে দিন।",
-  "too many pages": "পৃষ্ঠা ১৪টির বেশি।",
+  "too many pages": "পৃষ্ঠা ২০টির বেশি।",
 };
 /** Says in Bangla why a notice is not in the app. */
 export function reason(why, dayBn) {

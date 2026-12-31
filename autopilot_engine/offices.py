@@ -33,6 +33,7 @@ SKIP_HOSTS = re.compile(r"krishibank|\.portal\.gov\.bd$")
 FRESH_DAYS = 30
 A_DAY = 12  # office notices read in one quota day, three requests each
 TRIES = 2
+RULES = 2  # one more whenever a rule below lets something through that was turned down before
 STORE = "objectstorage.ap-dcc-gazipur-1.oraclecloud15.com"
 
 _nfc = lambda text: unicodedata.normalize("NFC", text)
@@ -132,7 +133,7 @@ def _posts(reading: dict[str, Any]) -> list[dict[str, Any]]:
 
 def unanimous(readings: list[dict[str, Any]], today: date, known_office: str = "") -> dict[str, Any] | str:
     """The circular all readings describe, or in words where they part. [known_office] is told by the owner."""
-    if readings[0].get("only_changes_earlier") is True and not _posts(readings[0]):
+    if readings[0].get("only_changes_earlier") is True and readings[0].get("is_vacancy") is not True:
         return "only a change to an earlier notice"
     if any(r.get("is_vacancy") is not True for r in readings):
         return "not an open recruitment"
@@ -261,8 +262,12 @@ def read(found: dict[str, Any], ask: n.Ask, spent: set[str], today: date, get: C
     circular, told = result
     if not found.get("picture"):
         return circular, told | {"pdf": found["files"][0]}, pages
-    if not (same_name(found["title"], circular["org"], 4) or n.alike(found["title"], circular["org"]) >= 0.6):
+    bangla = re.compile("[\u0980-\u09ff]")
+    # The told last date vouches for the notice; without one the name has to.
+    if not found.get("deadline") and not (same_name(found["title"], circular["org"], 4) or n.alike(found["title"], circular["org"]) >= 0.6):
         return "another office"
+    if bangla.search(found["title"]) and not bangla.search(circular["org"]):
+        circular["org"] = found["title"]
     return circular, told | {"pdf": ""}, []
 
 
@@ -288,6 +293,9 @@ def update_offices(out: Path, key: str, minutes: float = 25, ask: n.Ask | None =
             if sites * 2 >= len(state["hosts"]):
                 state |= {"found": found, "scanned": today.isoformat(), "sites": sites}
     state["items"] = [i for i in state["items"] if i["deadline"] >= today.isoformat()]
+    # What older rules turned down gets another look under these.
+    if state.get("rules") != RULES:
+        state |= {"rules": RULES, "seen": {}}
     if state.get("day") != quota_day:
         state |= {"day": quota_day, "read": 0, "failed": {}}
     portal = [i for i in n._load(out / "circulars.json").get("items", []) if i["id"].startswith("gov_")]
