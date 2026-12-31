@@ -79,6 +79,9 @@ def fetch(url: str) -> tuple[bytes, str]:
     # Many of these government sites only speak older ciphers. Certificates are still checked.
     context = ssl.create_default_context()
     context.set_ciphers("DEFAULT:@SECLEVEL=1")
+    # Some also leave out the middle certificates of their chain. These two, sent by the
+    # others, lead to a root the system trusts by itself.
+    context.load_verify_locations(Path(__file__).with_name("teletalk_chain.pem"))
     parts = urlsplit(url)
     url = parts._replace(path=quote(parts.path, safe="/%")).geturl()
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; PrepFeedReader/1.0)"})
@@ -274,8 +277,14 @@ def fits(circular: dict[str, Any], reading: dict[str, Any]) -> bool:
     return len(pair_posts(circular["posts"], posts)) * 2 >= len(posts)
 
 
+# What Teletalk takes in all for the usual fees of 50, 100, 150, 200, 300, 500 and 1000 taka.
+USUAL_TOTALS = {56, 112, 168, 223, 224, 335, 336, 558, 560, 1115, 1120}
+
+
 def _fee(base: Any, charge: Any, total: Any) -> int | None:
     base, charge, total = number(base), number(charge), number(total)
+    if total in USUAL_TOTALS and (not charge or base == total):
+        return total  # the notice prints only the whole sum
     if None in (base, charge, total) or base + charge != total:
         return None
     # Teletalk's share is about 12 percent; anything far from it was misread.
