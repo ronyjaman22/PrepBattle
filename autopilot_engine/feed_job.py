@@ -21,6 +21,7 @@ from .feeds import BD_TIME, update_circulars
 from .gemini_client import GeminiAutopilotClient
 from .notices import mark, update_notices
 from .offices import update_offices
+from .others import update_missing
 
 
 PATIENCE = 90 * 60  # seconds in which a run may begin another round; the workflow stops it at 150 minutes
@@ -99,6 +100,10 @@ def notices(out: Path) -> int:
         report["offices"] = update_offices(out, key)
     except Exception as exc:  # the government list and its notices are published all the same
         report["offices"] = {"error": f"{type(exc).__name__}: {exc}"[:300].replace(key, "***")}
+    try:
+        report["others"] = update_missing(out)
+    except Exception as exc:  # only the owner's list; nothing for students hangs on it
+        report["others"] = {"error": f"{type(exc).__name__}: {exc}"[:300]}
     _tell(report)
     path = out / "report.json"
     whole = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}

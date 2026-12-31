@@ -4,6 +4,7 @@ import { confirmDelete, dialog, h, icon, toast } from "./dom.js";
 import { rich } from "./math.js";
 import { smallPicture } from "./picture.js";
 import { isOver, livePages } from "./live.js";
+import { hide, missing, show } from "./missing.js";
 import * as sheets from "./sheets.js";
 
 const { bn, dayBn } = sheets;
@@ -403,6 +404,41 @@ function savedCard(name, title, lines, source, id, quote = title) {
   return h("article.card.saved", {}, h("div", {}, h("h3", {}, title), lines), remove);
 }
 
+const FROM = { govt: "সরকারি", bank: "ব্যাংক", force: "বাহিনী", university: "বিশ্ববিদ্যালয়" };
+const outside = (href, text) => h("a.button", { href, target: "_blank", rel: "noopener noreferrer" }, text);
+
+/** Recruitments other sites tell of and the app lacks. Without the list the page still works. */
+async function missingPart(own) {
+  let list;
+  try {
+    list = await missing(own, today());
+  } catch {
+    return [h("p.muted", {}, "অন্য সাইটের তালিকাটা এখন আনা যায়নি। পরে আবার দেখুন।")];
+  }
+  const row = (m) => {
+    const card = h("article.card.saved", {},
+      h("div", {}, h("h3", {}, m.org, h("span.tag", {}, FROM[m.kind] ?? "")),
+        h("p.muted", {}, [m.count ? n(m.count, " জন") : "পদসংখ্যা জানা নেই", m.deadline ? `শেষ ${dayBn(m.deadline)}` : "শেষ তারিখ জানা নেই"].join(", "))),
+      h("div.actions", {},
+        m.host && outside(`https://${m.host}/`, "মূল সাইট"),
+        outside(m.link, "কোথায় দেখা গেছে"),
+        h("button.plain", { type: "button", onclick: () => {
+          hide(m.id);
+          card.hidden = true;
+          toast("তালিকা থেকে সরানো হয়েছে।", () => (show(m.id), (card.hidden = false)));
+        } }, "দরকার নেই")));
+    return card;
+  };
+  const [coming, lacking] = [list.items.filter((m) => m.coming), list.items.filter((m) => !m.coming)];
+  return [
+    h("h2", {}, `অন্য সাইটে আছে, আমাদের নেই: ${n(lacking.length, "টি")}`),
+    h("p.muted", {}, `শুধু আপনি দেখছেন, ছাত্ররা দেখে না। এগুলো যাচাই করা নয়, তাই মূল বিজ্ঞপ্তি দেখে তারপর যোগ করুন। শেষ দেখা ${dayOf(list.updated)}।`),
+    ...lacking.map(row),
+    lacking.length ? "" : empty("এখন কিছু বাদ পড়েনি।"),
+    coming.length ? h("details", {}, h("summary", {}, `${n(coming.length, "টি")} নিজে থেকেই আসার লাইনে আছে`), coming.map(row)) : "",
+  ];
+}
+
 async function circularsPage() {
   const all = await get("circulars");
   const card = (c) => savedCard("circulars", c.org, [
@@ -411,10 +447,12 @@ async function circularsPage() {
   ], api.circulars, c.id);
   const [running, over] = [all.filter((c) => c.deadline >= today()), all.filter((c) => c.deadline < today())];
   return [
-    pageHead("সার্কুলার", "আপনার যোগ করা সার্কুলার। সরকারি পোর্টালেরগুলো নিজে থেকেই আসে।", addButton("circulars")),
+    pageHead("সার্কুলার", "টেলিটক আর সরকারি অফিসের সাইটেরগুলো নিজে থেকেই আসে।", addButton("circulars")),
+    h("h2", {}, "আপনার যোগ করা"),
     ...running.map(card),
     running.length ? "" : empty("এখন কোনো চলতি সার্কুলার নেই।"),
     over.length ? h("details", {}, h("summary", {}, `তারিখ পার হয়েছে ${n(over.length, "টি")}, অ্যাপে আর দেখায় না`), over.map(card)) : "",
+    ...(await missingPart(running)),
   ];
 }
 

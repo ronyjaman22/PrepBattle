@@ -81,6 +81,8 @@ main { width: 100%; max-width: 1080px; padding: 30px 34px 80px; }
 .notice.bad { background: #fcebed; } .notice.bad .icon { color: var(--bad); }
 .notice.good { background: #e4f3ec; } .notice.good .icon { color: var(--brand); }
 
+h2 + .muted { margin-bottom: 12px; }
+
 /* Options as on the answer sheet */
 .options { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 18px; margin: 10px 0 0; padding: 0; list-style: none; }
 .options li { display: flex; gap: 10px; align-items: center; }
