@@ -492,8 +492,16 @@ def update_notices(out: Path, key: str, minutes: float = 40, ask: Ask | None = N
     folder, spent = out / "notices", set()
     state = _load(folder / "state.json")
     if state.get("day") != quota_day:
-        state = {"day": quota_day, "read": 0, "tried": state.get("tried", {})}
-    ask = ask or gemini(key, spent)
+        state = {"day": quota_day, "read": 0, "tried": state.get("tried", {}), "failed": {}}
+    failed = state.setdefault("failed", {})
+    question = ask or gemini(key, spent)
+    asked = 0
+
+    def ask(model: str, pictures: list[bytes]) -> dict[str, Any]:
+        nonlocal asked
+        asked += 1
+        return question(model, pictures)
+
     items = _load(out / "circulars.json").get("items", [])
     today = now.astimezone(timezone(timedelta(hours=6))).date().isoformat()
     state["tried"] = {k: v for k, v in state["tried"].items() if k in {i["id"] for i in items}}
@@ -508,11 +516,13 @@ def update_notices(out: Path, key: str, minutes: float = 40, ask: Ask | None = N
             continue
         waiting.append(item)
     # Little time left to apply comes first, but not the ones that close today.
-    waiting.sort(key=lambda i: (i["deadline"] == today, i["deadline"]))
+    # One that failed today goes behind the others, so it cannot take their turn.
+    waiting.sort(key=lambda i: (failed.get(i["id"], 0), i["deadline"] == today, i["deadline"]))
     for n, item in enumerate(waiting):
         if state["read"] >= a_day or time.monotonic() - started > minutes * 60:
             report["left"] = len(waiting) - n
             break
+        asked = 0
         try:
             result = read_notice(item, ask, spent, get, paint)
         except QuotaSpent:
@@ -522,7 +532,9 @@ def update_notices(out: Path, key: str, minutes: float = 40, ask: Ask | None = N
         except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as exc:
             # The network or a crowded model: nothing is known about the notice, so the next run asks again.
             report["why"][item["id"]] = f"{type(exc).__name__}: {exc}"[:160].replace(key or "\0", "***")
-            state["read"] += 1
+            failed[item["id"]] = failed.get(item["id"], 0) + 1
+            # A site that did not open has cost no quota.
+            state["read"] += 1 if asked else 0
             _save(folder / "state.json", state)
             continue
         if isinstance(result, str):
