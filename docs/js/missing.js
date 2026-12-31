@@ -27,7 +27,8 @@ export function clean(file, own, today, gone = []) {
     typeof m?.id === "string" && typeof m.org === "string" && /^https:\/\//.test(m.link)
     && (!m.deadline || (/^\d{4}-\d\d-\d\d$/.test(m.deadline) && m.deadline >= today))
     && !gone.includes(m.id) && !mine.some((org) => alike(org, plain(m.org))));
-  return items.map((m) => ({ ...m, count: Number.isInteger(m.count) ? m.count : 0, host: /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(m.host) ? m.host : "" }));
+  return items.map((m) => ({ ...m, count: Number.isInteger(m.count) ? m.count : 0, host: /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(m.host) ? m.host : "",
+    source: /^https?:\/\/[^\s"<>]+$/.test(m.source ?? "") ? m.source : "", why: typeof m.why === "string" ? m.why : "" }));
 }
 
 async function feed(name) {
@@ -52,12 +53,13 @@ const REASONS = {
   "the last date is not certain": "শেষ তারিখ পরিষ্কার পড়া যায়নি।",
   "closed already": "আবেদনের সময় শেষ।",
   "the posts are not certain": "পদ বা পদসংখ্যা পরিষ্কার পড়া যায়নি।",
+  "only a change to an earlier notice": "এটা শুধু সময় বাড়ানো বা সংশোধনের নোটিশ। মূল বিজ্ঞপ্তিটাও সাথে দিন।",
   "too many pages": "পৃষ্ঠা ১৪টির বেশি।",
 };
 /** Says in Bangla why a notice is not in the app. */
 export function reason(why, dayBn) {
   const other = /^another last date: (\d{4}-\d\d-\d\d)$/.exec(why ?? "");
-  if (other) return `আপনি যে শেষ তারিখ দিয়েছেন, বিজ্ঞপ্তিতে তা নেই। সেখানে পড়া গেছে ${dayBn(other[1])}।`;
+  if (other) return `শেষ তারিখ মেলেনি, বিজ্ঞপ্তিতে পড়া গেছে ${dayBn(other[1])}। সময় বাড়ানো হয়ে থাকলে সেই নোটিশটাও সাথে দিন।`;
   if (/^unreadable/.test(why ?? "")) return "ফাইলটা পড়া যায়নি। বড় আর পরিষ্কার ছবি বা মূল PDF দিন।";
   return REASONS[why] ?? "নিশ্চিতভাবে পড়া যায়নি।";
 }

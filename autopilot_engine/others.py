@@ -1,9 +1,13 @@
 """Which recruitments other job sites know of and we do not.
 
-Only for the owner's admin page. From the other sites come bare facts: the
+For the owner's admin page, and to find the official notice. From the other sites come bare facts: the
 office's name, its official website, the number of posts and the last date.
-Never their text, pictures or arrangement, and nothing of it is shown to
-students; the circular itself is taken from the official notice.
+Never their text or arrangement. Where their page points to the official file,
+that file is handed to offices.py, which reads it like any other: three models,
+and the last date. Where it only has a picture of the office's notice, the
+notice in it is read for its facts in the same way. Such a picture carries the
+other site's mark, so it is never kept or shown; the app sends students to the
+office's own site instead.
 
 A site's robots.txt is asked each time, and a site that says no is not read.
 """
@@ -21,7 +25,7 @@ from typing import Any, Callable, Iterator
 from urllib.parse import urljoin, urlsplit
 
 from . import notices as n
-from .offices import words
+from .offices import STORE, words
 
 AGENT = "PrepFeedReader"
 EVERY_HOURS = 8
@@ -98,9 +102,15 @@ def _hosts(ours: dict[str, Any]) -> set[str]:
 _COMMON = re.compile(n.unicodedata.normalize("NFC", r"বাংলাদেশ|গণপ্রজাতন্ত্রী|কার্যালয়|এর|পিএলসি|লিমিটেড|লিঃ|\(.*?\)"))
 
 
+# Kinds of offices. A name of which only this is left says nothing about which one it is.
+_KIND = {n.squash(w) for w in ("ব্যাংক", "বিশ্ববিদ্যালয়", "অধিদপ্তর", "পরিদপ্তর", "মন্ত্রণালয়", "কর্পোরেশন", "করপোরেশন", "বোর্ড", "কমিশন", "কোম্পানি", "ইনস্টিটিউট",
+                               "কর্তৃপক্ষ", "কাউন্সিল", "সেনাবাহিনী", "নৌবাহিনী", "পুলিশ", "রেলওয়ে", "একাডেমি", "কলেজ", "হাসপাতাল", "জেলা")}
+
+
 def core(name: str) -> str:
     """The part of a name that tells one office from another."""
-    return n.squash(_COMMON.sub(" ", n.unicodedata.normalize("NFC", name))) or n.squash(name)
+    left = n.squash(_COMMON.sub(" ", n.unicodedata.normalize("NFC", name)))
+    return left if left and left not in _KIND else n.squash(name)
 
 
 def _parts(name: str) -> list[str]:
@@ -113,8 +123,9 @@ def same_name(a: str, b: str, more: int = 1) -> bool:
 
     Word by word, since খুলনা বিশ্ববিদ্যালয় and ঢাকা বিশ্ববিদ্যালয় are much alike as a whole."""
     short, long = sorted((_parts(a), _parts(b)), key=len)
-    if not short:
-        return n.squash(a) == n.squash(b)
+    if not short or (len(short) == 1 and short[0] in _KIND):
+        # বাংলাদেশ ব্যাংক is not every bank.
+        return n.alike(a, b) >= 0.9
     left = list(long)
     for word in short:
         near = max(left, key=lambda w: n.SequenceMatcher(None, word, w, autojunk=False).ratio(), default="")
@@ -156,13 +167,14 @@ def find_missing(told: list[dict[str, Any]], ours: list[dict[str, Any]], waiting
             continue
         if any(same_office(item, c) for c in ours):
             continue
-        twin = next((o for o in out if same_office(item, o | {"apply_url": f"https://{o['host']}/" if o["host"] else "", "vacancies": o["count"]})
-                     or short_name(o) == short_name(item)), None)
+        # By name alone: two banks may well close on one day.
+        twin = next((o for o in out if (item["host"] and item["host"] == o["host"]) or short_name(o) == short_name(item) or same_name(item["org"], o["org"])), None)
         if twin:
+            twin["links"].append(item["link"])
             for key in ("host", "count", "deadline"):
                 twin[key] = twin[key] or item[key]
             continue
-        out.append(dict(item))
+        out.append(item | {"links": [item["link"]]})
     for item in out:
         item["kind"] = kind_of(item)
         item["id"] = hashlib.sha1(f"{core(item['org'])}|{item['deadline']}".encode()).hexdigest()[:10]
@@ -170,13 +182,165 @@ def find_missing(told: list[dict[str, Any]], ours: list[dict[str, Any]], waiting
     return sorted(out, key=lambda i: (i["coming"], i["deadline"] or "9999", i["org"]))
 
 
+# ---------------------------------------------------------------------------
+# From the other site's page to the official file
+# ---------------------------------------------------------------------------
+_OFFICIAL = re.compile(r"(?:^|\.)(?:gov|ac|edu|mil)\.bd$")
+LOOK_AGAIN_DAYS = 2
+VISITS = 45  # pages of other sites in one run
+
+
+def official(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower()
+    return host == STORE or bool(_OFFICIAL.search(host)) or (host.endswith(".teletalk.com.bd") and host != "alljobs.teletalk.com.bd")
+
+
+def official_files(page: str, base: str, find: Callable[[str], list[str]]) -> list[str]:
+    """Official PDFs the page points to, or those on the Teletalk page it points to."""
+    links = [urljoin(base, html.unescape(x)) for x in re.findall(r"""href=["\']([^"\'\s]+)""", page)]
+    links = [x for x in dict.fromkeys(links) if x.startswith("http") and official(x)]
+    files = [x for x in links if urlsplit(x).path.lower().endswith(".pdf")]
+    if not files:
+        apply = next((x for x in links if (urlsplit(x).hostname or "").endswith(".teletalk.com.bd")), None)
+        files = find(apply) if apply else []
+    return files[:3]
+
+
+_LATER = re.compile(r"deadline|extension|extend|time-notice|corrigendum|songshodh", re.I)
+_SOCIAL = re.compile(r"facebook|youtube|google|whatsapp|twitter|linkedin|instagram|t\.me|forms\.gle|wa\.me")
+
+
+def office_site(page: str, base: str) -> str:
+    """The office's own website, where a student finds the notice itself."""
+    own = urlsplit(base).hostname
+    for link in re.findall(r"""href=["\'](https?://[^"\'\s]+)""", page):
+        host = (urlsplit(html.unescape(link)).hostname or "").lower()
+        if host != own and host != STORE and not _SOCIAL.search(host) and (official(link) or host.endswith(".bd")) and "alljobs" not in host:
+            return f"https://{host}/"
+    return ""
+
+
+def notice_pictures(page: str, base: str) -> list[list[str]]:
+    """Pictures of notices on the page, those of one notice together and in order."""
+    groups: dict[str, list[tuple[int, str]]] = {}
+    for tag in re.findall(r"(?s)<img[^>]+>", page):
+        found = re.search(r"""(?:data-src|data-lazy-src|src)=["\'](https?://[^"\'\s?]+\.(?:jpe?g|png|webp))""", tag, re.I)
+        if not found:
+            continue
+        url = html.unescape(found[1])
+        name = urlsplit(url).path.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()
+        if "job-circular" not in name or re.search(r"logo|icon|-\d{2,3}x\d{2,3}$", name):
+            continue
+        alt = n.plain(html.unescape((re.search(r"""alt=["\']([^"\']*)""", tag) or ["", ""])[1]))
+        leaf = re.search(r"(.*)পাতা\s*(\d+)", alt)
+        part = re.fullmatch(r"(.*)_(\d+)", name)
+        key, place = (leaf[1], int(leaf[2])) if leaf else (part[1], int(part[2])) if part else (name, 0)
+        if url not in [u for _, u in groups.setdefault(key, [])]:
+            groups[key].append((place, url))
+    return [[url for _, url in sorted(g, key=lambda x: x[0])] for g in groups.values()][:4]
+
+
+def follow(items: list[dict[str, Any]], pages: dict[str, Any], now: datetime, rules: dict[str, Any], get: Get) -> None:
+    """Looks up the official files, or pictures of the notice, for [items]; [pages] remembers what each page gave and when."""
+    old = (now - timedelta(days=LOOK_AGAIN_DAYS)).isoformat()
+    due = [link for i in items for link in i["links"] if link not in pages or (not (pages[link]["files"] or pages[link]["pictures"]) and pages[link]["at"] < old)]
+    for link in due[:VISITS]:
+        files, pictures, site = [], [], ""
+        try:
+            if not allowed(link, rules, get):
+                continue
+            raw, base = get(link)
+            page = raw.decode("utf-8", "replace")
+            files, site = official_files(page, base, lambda url: n.find_pdfs(url, get)), office_site(page, base)
+            pictures = [g for g in notice_pictures(page, base) if allowed(g[0], rules, get)]
+        except (OSError, ValueError):
+            continue  # not remembered, so the next run looks again
+        pages[link] = {"files": files, "pictures": pictures, "site": site, "at": now.isoformat(timespec="seconds")}
+
+
+def file_id(url: str) -> str:
+    """The same as offices.scan gives, so one file is never read under two names."""
+    return "off_" + hashlib.sha1(url.encode()).hexdigest()[:12]
+
+
+def trail(items: list[dict[str, Any]], pages: dict[str, Any], seen: dict[str, Any], today: date) -> list[dict[str, Any]]:
+    """For offices.py: of each item the first official file, or else picture of the notice, that has not been turned down."""
+    found = []
+    for item in items:
+        tried = []
+        told = [pages[link] for link in item["links"] if link in pages]
+        site = next((p["site"] for p in told if p["site"]), f"https://{item['host']}/" if item["host"] else "")
+        item["host"] = item["host"] or urlsplit(site).hostname or ""
+        groups = [g for p in told for g in p["pictures"]]
+        ways = [([url], False) for p in told for url in p["files"]] + [(g, True) for g in groups]
+        # Papers that only extend the time are read along with the notice they belong to.
+        later: list[str] = []
+        for urls, picture in ways:
+            if _LATER.search(urls[0].rsplit("/", 1)[-1]) or seen.get(file_id(urls[0]), {}).get("why") == "only a change to an earlier notice":
+                later += urls
+        for urls, picture in ways:
+            if urls[0] in later:
+                if urls[0] in [w[0][0] for w in ways if seen.get(file_id(w[0][0]))]:
+                    tried.append("only a change to an earlier notice")
+                continue
+            key = file_id(urls[0])
+            if not picture:
+                item["source"] = item.get("source") or urls[0]
+            if seen.get(key, {}).get("times", 0) >= 2:
+                tried.append(seen[key].get("why", ""))
+                continue
+            item["coming"] = True
+            if not picture:
+                item["source"] = urls[0]
+            alone = len([g for g in groups if g[0] not in later]) < 2
+            # Pictures of others make the whole one that is not shown.
+            picture = picture or any(not official(u) for u in later)
+            entry = {"id": key, "host": urlsplit(site or urls[0]).hostname or "", "title": item["org"], "date": today.isoformat(), "files": urls + later,
+                     # A page with several notices of one office tells only one of their dates.
+                     "deadline": item["deadline"] if alone or later or not picture else "", "trail": True}
+            found.append(entry | ({"together": True} if later else {}) | ({"picture": True, "site": site} if picture else {}))
+            break
+        if tried and not item["coming"]:
+            item["why"] = tried[0]
+    return found
+
+
 def update_missing(out: Path, get: Get = n.fetch) -> dict[str, Any]:
+    """Reads the lists a few times a day; what is still missing is worked out anew each time."""
     now = datetime.now(timezone.utc)
-    path = out / "missing.json"
-    last = n._load(path)
-    if last.get("updated_at") and now - datetime.fromisoformat(last["updated_at"]) < timedelta(hours=EVERY_HOURS):
-        return {"missing": len(last["items"])}
+    today = now.astimezone(timezone(timedelta(hours=6))).date()
+    path, memory = out / "missing.json", out / "notices" / "trail.json"
+    kept = {"told": [], "pages": {}, "read_at": ""} | n._load(memory)
     rules: dict[str, Any] = {}
+    report: dict[str, Any] = {}
+    if not kept["read_at"] or now - datetime.fromisoformat(kept["read_at"]) >= timedelta(hours=EVERY_HOURS):
+        told, errors = read_lists(rules, get)
+        if errors:
+            report["errors"] = errors
+        if told:
+            kept |= {"told": told, "read_at": now.isoformat(timespec="seconds")}
+            report["told"] = len(told)
+    if not kept["told"]:
+        return report
+    offices = n._load(out / "notices" / "offices.json")
+    seen = offices.get("seen", {})
+    done = {i["id"] for i in offices.get("items", [])} | {k for k, v in seen.items() if v.get("times", 0) >= 2}
+    waiting = [f for f in offices.get("found", []) if f["id"] not in done]
+    items = find_missing(kept["told"], n._load(out / "circulars.json").get("items", []), waiting, today)
+    follow(items, kept["pages"], now, rules, get)
+    links = {link for i in items for link in i["links"]}
+    kept["pages"] = {k: v for k, v in kept["pages"].items() if k in links}
+    kept["found"] = trail(items, kept["pages"], seen, today)
+    # What was turned down has to be remembered as long as a page still points to it.
+    kept["ids"] = [file_id(url) for page in kept["pages"].values() for url in page["files"] + [g[0] for g in page["pictures"]]]
+    n._save(memory, kept)
+    items.sort(key=lambda i: (i["coming"], i["deadline"] or "9999", i["org"]))
+    n._save(path, {"version": 1, "updated_at": kept["read_at"], "items": [
+        {k: i[k] for k in ("id", "org", "host", "count", "deadline", "kind", "coming", "link", "source", "why") if k in i} for i in items]})
+    return report | {"missing": len(items), "with_file": len(kept["found"])}
+
+
+def read_lists(rules: dict[str, Any], get: Get) -> tuple[list[dict[str, Any]], list[str]]:
     told, errors = [], []
     for url, kind in PAGES:
         try:
@@ -190,13 +354,4 @@ def update_missing(out: Path, get: Get = n.fetch) -> dict[str, Any]:
             told += [r | {"kind": kind, "link": urljoin(url, html.unescape(r["link"]))} for r in rows]
         except (OSError, ValueError) as exc:
             errors.append(f"{url}: {exc}"[:160])
-    if not told:
-        return {"errors": errors}
-    offices = n._load(out / "notices" / "offices.json")
-    done = {i["id"] for i in offices.get("items", [])} | {k for k, v in offices.get("seen", {}).items() if v.get("times", 0) >= 2}
-    waiting = [f for f in offices.get("found", []) if f["id"] not in done]
-    today = now.astimezone(timezone(timedelta(hours=6))).date()
-    items = find_missing(told, n._load(out / "circulars.json").get("items", []), waiting, today)
-    n._save(path, {"version": 1, "updated_at": now.isoformat(timespec="seconds"), "told": len(told), "items": [
-        {k: i[k] for k in ("id", "org", "host", "count", "deadline", "kind", "coming", "link")} for i in items]})
-    return {"missing": len(items), "told": len(told)} | ({"errors": errors} if errors else {})
+    return told, errors

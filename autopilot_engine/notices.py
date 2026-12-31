@@ -124,7 +124,7 @@ def find_pdfs(apply_url: str, get: Callable[[str], tuple[bytes, str]] = fetch) -
 
     def rank(url: str) -> tuple[int, str]:
         name = urlsplit(url).path.rsplit("/", 1)[-1].lower()
-        dull = any(w in name for w in ("admit", "result", "seat", "manual", "guide", "syllabus"))
+        dull = any(w in name for w in ("admit", "result", "seat", "manual", "guide", "syllabus", "interview", "selected", "list"))
         dates = re.findall(r"20[12]\d(?:[01]\d[0-3]\d)?", name)
         return (0 if dull else 1), max(dates, default="2025")
 
@@ -526,8 +526,12 @@ def mark(out: Path) -> None:
     for item in feed["items"]:
         notice = _load(folder / item["id"] / "notice.json")
         item.pop("notice", None)
+        item.pop("facts", None)
         if notice:
             item["notice"] = notice["pages"]
+            # Facts without the pages themselves: the app sends students to the office's site.
+            if not notice["pages"]:
+                item["facts"] = True
             # The government list has some offices in English only.
             if notice.get("org") and not re.search("[\u0980-\u09ff]", item["org"]):
                 item["org"] = notice["org"]

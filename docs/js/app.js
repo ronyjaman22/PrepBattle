@@ -422,17 +422,16 @@ function uploadForm() {
       const pdf = chosen.filter((f) => f.type === "application/pdf");
       wrong.textContent = !chosen.length ? "বিজ্ঞপ্তির PDF বা ছবি দিন।"
         : chosen.some((f) => f.type !== "application/pdf" && !f.type.startsWith("image/")) ? "শুধু PDF আর ছবি দেওয়া যায়।"
-          : pdf.length > 1 || (pdf.length && chosen.length > 1) ? "একটা PDF দিন, অথবা এক বিজ্ঞপ্তির কয়েকটা ছবি।"
-            : chosen.length > 10 ? "সর্বোচ্চ ১০টি ছবি দিন।"
-              : pdf[0]?.size > api.uploads.MOST ? "PDF ১৫ MB-র বেশি হলে নেওয়া যায় না।"
-                : name.length < 3 ? "প্রতিষ্ঠানের নাম লিখুন।"
-                  : !deadline.value || deadline.value < today() ? "আবেদনের শেষ তারিখ দিন, আজ বা তার পরের।" : "";
+          : chosen.length > 10 ? "সর্বোচ্চ ১০টি ফাইল দিন।"
+            : pdf.some((f) => f.size > api.uploads.MOST) ? "১৫ MB-র বেশি বড় PDF নেওয়া যায় না।"
+              : name.length < 3 ? "প্রতিষ্ঠানের নাম লিখুন।"
+                : !deadline.value || deadline.value < today() ? "আবেদনের শেষ তারিখ দিন, আজ বা তার পরের।" : "";
       if (wrong.textContent) return;
       send.disabled = true;
       try {
-        const pages = pdf.length ? pdf : [];
+        const pages = [];
         // In the order of their names, as a phone or scanner numbers them.
-        for (const f of pdf.length ? [] : chosen.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }))) pages.push(await pagePicture(f));
+        for (const f of chosen.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }))) pages.push(f.type === "application/pdf" ? f : await pagePicture(f));
         await api.uploads.add({ org: name, deadline: deadline.value }, pages);
         toast("জমা হয়েছে। পড়া শেষ হলে অ্যাপে নিজে থেকেই আসবে।");
         await refreshPage("uploads", "circulars");
@@ -446,6 +445,7 @@ function uploadForm() {
   h("h2", {}, "PDF বা ছবি দিয়ে যোগ করুন"),
   h("p.muted", {}, "টেলিটকে নেই এমন চাকরির মূল বিজ্ঞপ্তি দিন, যেমন ব্যাংকের। তিনটা AI একই কথা বললে তবেই অ্যাপে যাবে।"),
   h("label", {}, "মূল বিজ্ঞপ্তির PDF, অথবা সব পৃষ্ঠার ছবি", files),
+  h("p.muted", {}, "সময় বাড়ানোর আলাদা নোটিশ থাকলে মূল বিজ্ঞপ্তির সাথে সেটাও একবারে বেছে নিন, আর নিচে নতুন শেষ তারিখ দিন।"),
   h("div.fields", {}, h("label", {}, "প্রতিষ্ঠানের নাম", org), h("label", {}, "আবেদনের শেষ তারিখ", deadline)),
   wrong,
   h("div.actions", {}, send));
@@ -476,7 +476,7 @@ async function uploadsPart() {
     return savedCard("uploads", h("span", {}, r.org, h(tag, {}, label)), [
       h("p", {}, text),
       h("p.muted", {}, `শেষ ${dayBn(r.deadline)}, দেওয়া হয়েছে ${dayOf(r.created_at)} `, r.files.map((f, i) =>
-        h("a", { href: api.uploads.fileUrl(f), target: "_blank", rel: "noopener noreferrer" }, r.files.length > 1 ? ` ছবি ${bn(i + 1)}` : " ফাইল দেখুন"))),
+        h("a", { href: api.uploads.fileUrl(f), target: "_blank", rel: "noopener noreferrer" }, r.files.length > 1 ? ` ফাইল ${bn(i + 1)}` : " ফাইল দেখুন"))),
     ], api.uploads, r.id, r.org);
   };
   const waiting = rows.some((r) => r.deadline >= today() && (seen[r.id]?.state ?? "waiting") === "waiting");
@@ -499,10 +499,11 @@ async function missingPart(own, fill) {
   const row = (m) => {
     const card = h("article.card.saved", {},
       h("div", {}, h("h3", {}, m.org, h("span.tag", {}, FROM[m.kind] ?? "")),
-        h("p.muted", {}, [m.count ? n(m.count, " জন") : "পদসংখ্যা জানা নেই", m.deadline ? `শেষ ${dayBn(m.deadline)}` : "শেষ তারিখ জানা নেই"].join(", "))),
+        h("p.muted", {}, [m.count ? n(m.count, " জন") : "পদসংখ্যা জানা নেই", m.deadline ? `শেষ ${dayBn(m.deadline)}` : "শেষ তারিখ জানা নেই"].join(", ")),
+        m.why && h("p", {}, `মূল ফাইল নিজে পড়া হয়েছে, নেওয়া যায়নি। ${reason(m.why, dayBn)}`)),
       h("div.actions", {},
         h("button", { type: "button", onclick: () => fill(m) }, "ফাইল দিন"),
-        m.host && outside(`https://${m.host}/`, "মূল সাইট"),
+        m.source ? outside(m.source, "মূল ফাইল") : m.host && outside(`https://${m.host}/`, "মূল সাইট"),
         outside(m.link, "কোথায় দেখা গেছে"),
         h("button.plain", { type: "button", onclick: () => {
           hide(m.id);
@@ -517,7 +518,7 @@ async function missingPart(own, fill) {
     h("p.muted", {}, `শুধু আপনি দেখছেন, ছাত্ররা দেখে না। এগুলো যাচাই করা নয়, তাই মূল বিজ্ঞপ্তি দেখে তারপর যোগ করুন। শেষ দেখা ${dayOf(list.updated)}।`),
     ...lacking.map(row),
     lacking.length ? "" : empty("এখন কিছু বাদ পড়েনি।"),
-    coming.length ? h("details", {}, h("summary", {}, `${n(coming.length, "টি")} নিজে থেকেই আসার লাইনে আছে`), coming.map(row)) : "",
+    coming.length ? h("details", {}, h("summary", {}, `${n(coming.length, "টি")} নিজে থেকেই আসার লাইনে আছে, কিছু করতে হবে না`), coming.map(row)) : "",
   ];
 }
 

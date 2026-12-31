@@ -103,13 +103,13 @@ def notices(out: Path) -> int:
         uploads = {"error": f"{type(exc).__name__}: {exc}"[:300].replace(key, "***")}
     report = update_notices(out, key) | {"uploads": uploads}
     try:
+        report["others"] = update_missing(out)
+    except Exception as exc:  # the owner's list, and where to look for official files
+        report["others"] = {"error": f"{type(exc).__name__}: {exc}"[:300]}
+    try:
         report["offices"] = update_offices(out, key)
     except Exception as exc:  # the government list and its notices are published all the same
         report["offices"] = {"error": f"{type(exc).__name__}: {exc}"[:300].replace(key, "***")}
-    try:
-        report["others"] = update_missing(out)
-    except Exception as exc:  # only the owner's list; nothing for students hangs on it
-        report["others"] = {"error": f"{type(exc).__name__}: {exc}"[:300]}
     _tell(report)
     path = out / "report.json"
     whole = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}

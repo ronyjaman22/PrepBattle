@@ -31,7 +31,7 @@ ALWAYS = {"bpsc.gov.bd", "ntrca.gov.bd", "dpe.gov.bd"}
 # Bank branches and old addresses that no longer answer.
 SKIP_HOSTS = re.compile(r"krishibank|\.portal\.gov\.bd$")
 FRESH_DAYS = 30
-A_DAY = 4  # office notices read in one quota day, three requests each
+A_DAY = 12  # office notices read in one quota day, three requests each
 TRIES = 2
 STORE = "objectstorage.ap-dcc-gazipur-1.oraclecloud15.com"
 
@@ -47,6 +47,8 @@ EXTRA = """
 Also give:
 "is_vacancy":true only if this paper itself invites applications from the public for paid jobs and prints the posts and the last date (false for results, orders, corrections, tenders, dealers, internships and training),
 "apply_way":"online" or "paper" or "email" or null, "apply_url":"the web address printed for applying" or null.
+"only_changes_earlier":true if this paper by itself only extends the time of, corrects, suspends or cancels an earlier notice, without the full table of posts.
+The pages may be of two papers: a notice, and a later one that extends its time or corrects it. Then take the posts from the notice, with whatever the later paper changes; "end" is the extended time.
 The fee here may have no service charge: then give only fee_total. sms_code is null unless the notice prints an SMS to 16222."""
 PROMPT = n.PROMPT + EXTRA.replace("{", "{{").replace("}", "}}")
 
@@ -130,7 +132,8 @@ def _posts(reading: dict[str, Any]) -> list[dict[str, Any]]:
 
 def unanimous(readings: list[dict[str, Any]], today: date, known_office: str = "") -> dict[str, Any] | str:
     """The circular all readings describe, or in words where they part. [known_office] is told by the owner."""
-    first = readings[0]
+    if readings[0].get("only_changes_earlier") is True and not _posts(readings[0]):
+        return "only a change to an earlier notice"
     if any(r.get("is_vacancy") is not True for r in readings):
         return "not an open recruitment"
     ends = {n.day(r.get("end")) for r in readings}
@@ -158,7 +161,8 @@ def unanimous(readings: list[dict[str, Any]], today: date, known_office: str = "
     # The spelling nearest to the others: one reading may have misread a letter.
     for post, ways in zip(named, spellings):
         post["name"] = max(ways, key=lambda w: sum(n.alike(w, x) + (w == x) for x in ways))
-    links = {(urlsplit(str(r.get("apply_url") or "")).hostname or "").lower() for r in readings}
+    # Often printed without https://.
+    links = {(urlsplit(re.sub(r"^(?!https?://)", "https://", str(r.get("apply_url") or "").strip(), flags=re.I)).hostname or "").lower() for r in readings}
     host = links.pop() if len(links) == 1 else ""
     starts = {n.day(r.get("start")) for r in readings}
     start = starts.pop() if len(starts) == 1 else None
@@ -200,6 +204,17 @@ def facts(circular: dict[str, Any], readings: list[dict[str, Any]]) -> dict[str,
     return whole
 
 
+def judge(deadline: str, today: date, office: str = "") -> Callable[[list[dict[str, Any]]], dict[str, Any] | str]:
+    """[unanimous], and the last date must be the one told by somebody else, if any."""
+    def look(readings: list[dict[str, Any]]) -> dict[str, Any] | str:
+        for r in readings:
+            end = n.day(r.get("end"))
+            if deadline and end and end != deadline and r.get("is_vacancy") is True:
+                return f"another last date: {end}"
+        return unanimous(readings, today, office)
+    return look
+
+
 def ask_three(pages: list[Any], ask: n.Ask, spent: set[str], judge: Callable[[list[dict[str, Any]]], dict[str, Any] | str]) -> tuple[dict[str, Any], dict[str, Any]] | str:
     """The circular and its facts when three models agree, or why there is none."""
     pictures, readings, problem = n.halves(pages), [], ""
@@ -229,12 +244,26 @@ def ask_three(pages: list[Any], ask: n.Ask, spent: set[str], judge: Callable[[li
 
 def read(found: dict[str, Any], ask: n.Ask, spent: set[str], today: date, get: Callable[[str], tuple[bytes, str]] = n.fetch,
          paint: Callable[[bytes], list[Any]] = n.draw) -> tuple[dict[str, Any], dict[str, Any], list[Any]] | str:
-    data, _ = get(found["files"][0])
-    if len(data) > n.MAX_BYTES:
-        return "the file is too large"
-    pages = paint(data)
-    result = ask_three(pages, ask, spent, lambda readings: unanimous(readings, today))
-    return result if isinstance(result, str) else (result[0], result[1] | {"pdf": found["files"][0]}, pages)
+    """What the official file, or a picture of the notice, tells. Of a picture nothing is kept, see others.py."""
+    from .others import same_name
+
+    pages: list[Any] = []
+    for url in found["files"] if found.get("picture") or found.get("together") else found["files"][:1]:
+        data, _ = get(url)
+        if len(data) > n.MAX_BYTES:
+            return "the file is too large"
+        pages += paint(data)
+    if len(pages) > n.MAX_PAGES:
+        return "too many pages"
+    result = ask_three(pages, ask, spent, judge(found.get("deadline") or "", today))
+    if isinstance(result, str):
+        return result
+    circular, told = result
+    if not found.get("picture"):
+        return circular, told | {"pdf": found["files"][0]}, pages
+    if not (same_name(found["title"], circular["org"], 4) or n.alike(found["title"], circular["org"]) >= 0.6):
+        return "another office"
+    return circular, told | {"pdf": ""}, []
 
 
 # ---------------------------------------------------------------------------
@@ -264,11 +293,16 @@ def update_offices(out: Path, key: str, minutes: float = 25, ask: n.Ask | None =
     portal = [i for i in n._load(out / "circulars.json").get("items", []) if i["id"].startswith("gov_")]
     done = {i["id"] for i in state["items"]}
     waiting, titles = [], set()
+    # Official files the other job sites point to (others.py) go first: somebody has seen that these are open.
+    told = n._load(out / "notices" / "trail.json")
+    state["trail"] = [f for f in told.get("found", []) if f["deadline"] >= today.isoformat() or not f["deadline"]]
     # One notice often stands on the sites of several offices.
-    for f in sorted(state["found"], key=lambda f: (state["failed"].get(f["id"], 0), bool(_SENIOR.search(f["title"])), f["date"] < (today - timedelta(days=15)).isoformat(), f["host"])):
+    for f in state["trail"] + state["found"]:
+        f.setdefault("deadline", "")
+    for f in sorted(state["trail"] + state["found"], key=lambda f: (state["failed"].get(f["id"], 0), "trail" not in f, f["deadline"] or "9999", bool(_SENIOR.search(f["title"])), f["date"] < (today - timedelta(days=15)).isoformat(), f["host"])):
         name = n.squash(re.sub(_nfc("সংশোধ\\S*"), "", f["title"]))
         last = state["seen"].get(f["id"], {})
-        if f["id"] in done or last.get("times", 0) >= TRIES or last.get("day") == quota_day or told_already(f, portal):
+        if f["id"] in done or last.get("times", 0) >= TRIES or last.get("day") == quota_day or ("trail" not in f and told_already(f, portal)):
             continue
         if any(n.SequenceMatcher(None, name, t, autojunk=False).ratio() > 0.85 for t in titles):
             continue
@@ -307,7 +341,7 @@ def update_offices(out: Path, key: str, minutes: float = 25, ask: n.Ask | None =
             report["why"][f["id"]] = result
         else:
             circular, told, pages = result
-            circular |= {"id": f["id"], "website": f"https://{f['host']}/", "listed": f["date"]}
+            circular |= {"id": f["id"], "website": f["site"] if f.get("picture") else f"https://{f['host']}/", "listed": f["date"]}
             if any(n.same_circular(circular, i) for i in portal + state["items"]):
                 state["seen"][f["id"]] = {"day": quota_day, "times": TRIES, "why": "known already"}
             else:
@@ -315,7 +349,7 @@ def update_offices(out: Path, key: str, minutes: float = 25, ask: n.Ask | None =
                 state["items"].append(circular)
                 report["new"].append(f["id"])
         n._save(path, state)
-    known = {f["id"] for f in state["found"]}
+    known = {f["id"] for f in state["found"] + state.pop("trail")} | set(told.get("ids", []))
     state["seen"] = {k: v for k, v in state["seen"].items() if k in known}
     n._save(path, state)
     n.mark(out)

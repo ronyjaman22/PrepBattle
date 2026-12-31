@@ -15,7 +15,7 @@ import re
 import time
 import urllib.error
 import urllib.request
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -42,16 +42,6 @@ def valid(row: Any) -> bool:
     return (isinstance(row, dict) and bool(re.fullmatch(r"[0-9a-f-]{36}", str(row.get("id")))) and bool(str(row.get("org") or "").strip())
             and n.day(row.get("deadline")) is not None and isinstance(row.get("files"), list) and bool(row["files"])
             and all(isinstance(f, str) and _FILE.fullmatch(f) for f in row["files"]))
-
-
-def judge(row: dict[str, Any], today: date) -> Callable[[list[dict[str, Any]]], dict[str, Any] | str]:
-    def look(readings: list[dict[str, Any]]) -> dict[str, Any] | str:
-        for r in readings:
-            end = n.day(r.get("end"))
-            if r.get("is_vacancy") is True and end and end != row["deadline"]:
-                return f"another last date: {end}"
-        return o.unanimous(readings, today, re.sub(r"\s+", " ", row["org"]).strip())
-    return look
 
 
 def update_uploads(out: Path, key: str, minutes: float = 25, ask: n.Ask | None = None, a_day: int = A_DAY, rows: Callable[[], list[dict[str, Any]]] = fetch_rows,
@@ -96,7 +86,7 @@ def update_uploads(out: Path, key: str, minutes: float = 25, ask: n.Ask | None =
             if len(pages) > n.MAX_PAGES:
                 note = {"state": "stuck", "why": "too many pages"}
             else:
-                result = o.ask_three(pages, counted, spent, judge(row, today))
+                result = o.ask_three(pages, counted, spent, o.judge(row["deadline"], today, re.sub(r"\s+", " ", row["org"]).strip()))
                 if isinstance(result, str):
                     # A doubt gets a second try with other readings; a plain no does not.
                     times = note["times"] + 1
