@@ -506,10 +506,11 @@ def same_circular(a: dict[str, Any], b: dict[str, Any]) -> bool:
 
 
 def merge_offices(out: Path, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The government list, and after it what only the offices' own sites have."""
-    items = [i for i in items if not i["id"].startswith("off_")]
+    """The government list, and what only the owner's files or the offices' own sites have."""
+    items = [i for i in items if i["id"].startswith("gov_")]
     today = datetime.now(timezone(timedelta(hours=6))).date().isoformat()
-    for extra in _load(out / "notices" / "offices.json").get("items", []):
+    # What the owner gave comes before the offices' sites.
+    for extra in [i for name in ("uploads.json", "offices.json") for i in _load(out / "notices" / name).get("items", [])]:
         if extra["deadline"] >= today and not any(same_circular(extra, i) for i in items):
             items.append(dict(extra))
     return sorted(items, key=lambda i: min(i.get("listed") or i["published"], today), reverse=True)
@@ -533,7 +534,7 @@ def mark(out: Path) -> None:
     _save(path, feed)
     ids = {item["id"] for item in feed["items"]}
     for old in folder.iterdir() if folder.exists() else []:
-        if old.is_dir() and old.name.startswith(("gov_", "off_")) and old.name not in ids:
+        if old.is_dir() and old.name.startswith(("gov_", "off_", "up_")) and old.name not in ids:
             shutil.rmtree(old)
 
 

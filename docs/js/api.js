@@ -78,6 +78,9 @@ async function send(method, path, { body, file, token, prefer } = {}) {
   if (path.includes("study_videos") && ["PGRST205", "42P01"].includes(data?.code)) {
     throw new ApiError("ডাটাবেসে ভিডিওর ব্যবস্থা এখনো বসেনি। Supabase-এর SQL Editor-এ 012_videos.sql একবার চালান।", response.status);
   }
+  if (path.includes("circular") && (["PGRST205", "42P01"].includes(data?.code) || data?.message === "Bucket not found") && !path.includes("own_circulars")) {
+    throw new ApiError("ফাইল দেওয়ার ব্যবস্থা এখনো বসেনি। Supabase-এর SQL Editor-এ 015_circular_uploads.sql একবার চালান।", response.status);
+  }
   if (path.startsWith("/storage/") && data?.message === "Bucket not found") {
     throw new ApiError("PDF রাখার জায়গা এখনো বসেনি। Supabase-এর SQL Editor-এ 010_study_shelf.sql একবার চালান।", response.status);
   }
@@ -318,6 +321,36 @@ export const notes = {
   async remove(id) {
     const { file_path } = await changeOne("DELETE", `study_notes?id=${eq(id)}&select=id,file_path`);
     if (file_path) await dropFile(file_path).catch(() => {});
+  },
+};
+
+const dropNotice = (name) => signed("DELETE", `${FILES}/circular-uploads/${name}`);
+
+/** Notices given as files. The job on GitHub reads them, see autopilot_engine/uploads.py. */
+export const uploads = {
+  MOST: 15 * 1024 * 1024,
+  all: () => all("circular_uploads?select=*&order=created_at.desc,id"),
+  fileUrl: (name) => `${URL_BASE}${FILES}/public/circular-uploads/${name}`,
+
+  /** Keeps [files], PDF or JPEG in the order of the pages, as one notice. */
+  async add({ org, deadline }, files) {
+    const kept = [];
+    try {
+      for (const file of files) {
+        const name = `${crypto.randomUUID()}.${file.type === "application/pdf" ? "pdf" : "jpg"}`;
+        await signed("POST", `${FILES}/circular-uploads/${name}`, { file });
+        kept.push(name);
+      }
+      await rest("POST", "circular_uploads", { body: { org, deadline, files: kept }, prefer: "return=minimal" });
+    } catch (e) {
+      for (const name of kept) await dropNotice(name).catch(() => {});
+      throw e;
+    }
+  },
+
+  async remove(id) {
+    const { files } = await changeOne("DELETE", `circular_uploads?id=${eq(id)}&select=id,files`);
+    for (const name of files) await dropNotice(name).catch(() => {});
   },
 };
 

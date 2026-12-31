@@ -30,9 +30,40 @@ export function clean(file, own, today, gone = []) {
   return items.map((m) => ({ ...m, count: Number.isInteger(m.count) ? m.count : 0, host: /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(m.host) ? m.host : "" }));
 }
 
-export async function missing(own, today) {
-  const answer = await fetch(`${FEED}/missing.json?t=${Math.floor(Date.now() / 300000)}`);
+async function feed(name) {
+  const answer = await fetch(`${FEED}/${name}?t=${Math.floor(Date.now() / 300000)}`);
+  if (answer.status === 404) return null;
   if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
-  const file = await answer.json();
+  return answer.json();
+}
+
+/** What became of the files the owner gave, by their id. Nothing yet is no fault. */
+export async function readings() {
+  try {
+    const seen = (await feed("uploads.json"))?.seen;
+    return seen && typeof seen === "object" ? seen : {};
+  } catch {
+    return {};
+  }
+}
+
+const REASONS = {
+  "not an open recruitment": "এটা খোলা চাকরির বিজ্ঞপ্তি মনে হয়নি।",
+  "the last date is not certain": "শেষ তারিখ পরিষ্কার পড়া যায়নি।",
+  "closed already": "আবেদনের সময় শেষ।",
+  "the posts are not certain": "পদ বা পদসংখ্যা পরিষ্কার পড়া যায়নি।",
+  "too many pages": "পৃষ্ঠা ১৪টির বেশি।",
+};
+/** Says in Bangla why a notice is not in the app. */
+export function reason(why, dayBn) {
+  const other = /^another last date: (\d{4}-\d\d-\d\d)$/.exec(why ?? "");
+  if (other) return `আপনি যে শেষ তারিখ দিয়েছেন, বিজ্ঞপ্তিতে তা নেই। সেখানে পড়া গেছে ${dayBn(other[1])}।`;
+  if (/^unreadable/.test(why ?? "")) return "ফাইলটা পড়া যায়নি। বড় আর পরিষ্কার ছবি বা মূল PDF দিন।";
+  return REASONS[why] ?? "নিশ্চিতভাবে পড়া যায়নি।";
+}
+
+export async function missing(own, today) {
+  const file = await feed("missing.json");
+  if (!file) throw new Error("no list yet");
   return { updated: file.updated_at, items: clean(file, own, today, hidden()) };
 }

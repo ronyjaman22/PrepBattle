@@ -128,8 +128,8 @@ def _posts(reading: dict[str, Any]) -> list[dict[str, Any]]:
     return [p | {"count": n.number(p.get("count")) or 0} for p in reading.get("posts") or [] if isinstance(p, dict) and n.squash(p.get("name"))]
 
 
-def unanimous(readings: list[dict[str, Any]], today: date) -> dict[str, Any] | str:
-    """The circular all readings describe, or in words where they part."""
+def unanimous(readings: list[dict[str, Any]], today: date, known_office: str = "") -> dict[str, Any] | str:
+    """The circular all readings describe, or in words where they part. [known_office] is told by the owner."""
     first = readings[0]
     if any(r.get("is_vacancy") is not True for r in readings):
         return "not an open recruitment"
@@ -141,8 +141,10 @@ def unanimous(readings: list[dict[str, Any]], today: date) -> dict[str, Any] | s
         return "closed already"
     # One reading may add the ministry or the address, so the shortest name is taken if the others hold it.
     names = sorted((re.sub(r"\s+", " ", str(r.get("org") or "")).strip() for r in readings), key=len)
-    office = names[0]
-    if not 5 <= len(office) <= 140 or any(n.alike(office, x) < 0.85 and n.squash(office) not in n.squash(x) for x in names[1:]):
+    office = known_office or names[0]
+    if known_office:
+        pass
+    elif not 5 <= len(office) <= 140 or any(n.alike(office, x) < 0.85 and n.squash(office) not in n.squash(x) for x in names[1:]):
         return "the office is not certain"
     posts = [_posts(r) for r in readings]
     named = [{"name": re.sub(r"\s+", " ", str(p["name"])).strip(), "count": p["count"]} for p in posts[0]]
@@ -198,12 +200,8 @@ def facts(circular: dict[str, Any], readings: list[dict[str, Any]]) -> dict[str,
     return whole
 
 
-def read(found: dict[str, Any], ask: n.Ask, spent: set[str], today: date, get: Callable[[str], tuple[bytes, str]] = n.fetch,
-         paint: Callable[[bytes], list[Any]] = n.draw) -> tuple[dict[str, Any], dict[str, Any], list[Any]] | str:
-    data, _ = get(found["files"][0])
-    if len(data) > n.MAX_BYTES:
-        return "the file is too large"
-    pages = paint(data)
+def ask_three(pages: list[Any], ask: n.Ask, spent: set[str], judge: Callable[[list[dict[str, Any]]], dict[str, Any] | str]) -> tuple[dict[str, Any], dict[str, Any]] | str:
+    """The circular and its facts when three models agree, or why there is none."""
     pictures, readings, problem = n.halves(pages), [], ""
     for model in n.MODELS:
         if model in spent:
@@ -219,14 +217,24 @@ def read(found: dict[str, Any], ask: n.Ask, spent: set[str], today: date, get: C
             continue
         readings.append(answer)
         # The first reading alone can show that the others are not worth their quota.
-        seen = unanimous(readings, today)
+        seen = judge(readings)
         if isinstance(seen, str):
             return seen
         if len(readings) == 3:
-            return seen, facts(seen, readings) | {"pdf": found["files"][0]}, pages
+            return seen, facts(seen, readings)
     if len(n.MODELS) - len(spent) < 3:
         raise n.QuotaSpent("fewer than three models left today")
     raise RuntimeError(problem or "too few answers")
+
+
+def read(found: dict[str, Any], ask: n.Ask, spent: set[str], today: date, get: Callable[[str], tuple[bytes, str]] = n.fetch,
+         paint: Callable[[bytes], list[Any]] = n.draw) -> tuple[dict[str, Any], dict[str, Any], list[Any]] | str:
+    data, _ = get(found["files"][0])
+    if len(data) > n.MAX_BYTES:
+        return "the file is too large"
+    pages = paint(data)
+    result = ask_three(pages, ask, spent, lambda readings: unanimous(readings, today))
+    return result if isinstance(result, str) else (result[0], result[1] | {"pdf": found["files"][0]}, pages)
 
 
 # ---------------------------------------------------------------------------

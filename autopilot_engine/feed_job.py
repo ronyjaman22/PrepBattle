@@ -22,6 +22,7 @@ from .gemini_client import GeminiAutopilotClient
 from .notices import mark, update_notices
 from .offices import update_offices
 from .others import update_missing
+from .uploads import update_uploads
 
 
 PATIENCE = 90 * 60  # seconds in which a run may begin another round; the workflow stops it at 150 minutes
@@ -95,7 +96,12 @@ def notices(out: Path) -> int:
     key = AutopilotConfig.from_env().gemini_api_key
     if not key:
         return 0
-    report = update_notices(out, key)
+    # First, for the owner is waiting for it.
+    try:
+        uploads = update_uploads(out, key)
+    except Exception as exc:
+        uploads = {"error": f"{type(exc).__name__}: {exc}"[:300].replace(key, "***")}
+    report = update_notices(out, key) | {"uploads": uploads}
     try:
         report["offices"] = update_offices(out, key)
     except Exception as exc:  # the government list and its notices are published all the same

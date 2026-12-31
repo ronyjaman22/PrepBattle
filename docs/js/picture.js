@@ -22,3 +22,23 @@ export async function smallPicture(blob, [left, top, right, bottom] = [0, 0, 0, 
     if (quality < 0.75) scale *= 0.8;
   }
 }
+
+const LONGEST = 3200;
+/** A photo of a notice as a JPEG large enough to read, whatever kind it came as. */
+export async function pagePicture(file) {
+  const picture = await createImageBitmap(file);
+  try {
+    if (Math.min(picture.width, picture.height) < 700) throw new RangeError("small");
+    const scale = Math.min(1, LONGEST / Math.max(picture.width, picture.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(picture.width * scale);
+    canvas.height = Math.round(picture.height * scale);
+    const pen = canvas.getContext("2d");
+    pen.fillStyle = "#fff";
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    return await new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error("no picture"))), "image/jpeg", 0.9));
+  } finally {
+    picture.close();
+  }
+}

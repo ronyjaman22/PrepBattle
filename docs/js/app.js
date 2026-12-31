@@ -2,9 +2,9 @@
 import * as api from "./api.js";
 import { confirmDelete, dialog, h, icon, toast } from "./dom.js";
 import { rich } from "./math.js";
-import { smallPicture } from "./picture.js";
+import { pagePicture, smallPicture } from "./picture.js";
 import { isOver, livePages } from "./live.js";
-import { hide, missing, show } from "./missing.js";
+import { hide, missing, readings, reason, show } from "./missing.js";
 import * as sheets from "./sheets.js";
 
 const { bn, dayBn } = sheets;
@@ -24,7 +24,7 @@ const n = (count, unit) => `${bn(count)}${unit}`;
 
 // ------------------------------------------------------------- what is loaded
 
-const SOURCES = { questions: api.questions.all, circulars: api.circulars.all, written: api.written.all, live: api.live.all, notices: api.notices.all, reports: api.reports.open,
+const SOURCES = { uploads: api.uploads.all, questions: api.questions.all, circulars: api.circulars.all, written: api.written.all, live: api.live.all, notices: api.notices.all, reports: api.reports.open,
   card: api.items("card").all, word: api.items("word").all, affair: api.items("affair").all, note: api.notes.all, video: api.videos.all };
 const FRESH = 2 * 60000;
 let loaded = {};
@@ -407,8 +407,89 @@ function savedCard(name, title, lines, source, id, quote = title) {
 const FROM = { govt: "সরকারি", bank: "ব্যাংক", force: "বাহিনী", university: "বিশ্ববিদ্যালয়" };
 const outside = (href, text) => h("a.button", { href, target: "_blank", rel: "noopener noreferrer" }, text);
 
+/** The form that takes a notice as files, and a way to fill it from a row below. */
+function uploadForm() {
+  const files = h("input", { type: "file", multiple: true, required: true, accept: "application/pdf,image/*" });
+  const org = h("input", { required: true, maxlength: 160, placeholder: "যেমন সোনালী ব্যাংক পিএলসি" });
+  const deadline = h("input", { type: "date", required: true, min: today() });
+  const wrong = h("p.error", { role: "alert" });
+  const send = h("button.main", { type: "submit" }, icon("upload"), "জমা দিন");
+  const form = h("form.card", {
+    novalidate: true,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const [name, chosen] = [org.value.normalize("NFC").replace(/\s+/g, " ").trim(), [...files.files]];
+      const pdf = chosen.filter((f) => f.type === "application/pdf");
+      wrong.textContent = !chosen.length ? "বিজ্ঞপ্তির PDF বা ছবি দিন।"
+        : chosen.some((f) => f.type !== "application/pdf" && !f.type.startsWith("image/")) ? "শুধু PDF আর ছবি দেওয়া যায়।"
+          : pdf.length > 1 || (pdf.length && chosen.length > 1) ? "একটা PDF দিন, অথবা এক বিজ্ঞপ্তির কয়েকটা ছবি।"
+            : chosen.length > 10 ? "সর্বোচ্চ ১০টি ছবি দিন।"
+              : pdf[0]?.size > api.uploads.MOST ? "PDF ১৫ MB-র বেশি হলে নেওয়া যায় না।"
+                : name.length < 3 ? "প্রতিষ্ঠানের নাম লিখুন।"
+                  : !deadline.value || deadline.value < today() ? "আবেদনের শেষ তারিখ দিন, আজ বা তার পরের।" : "";
+      if (wrong.textContent) return;
+      send.disabled = true;
+      try {
+        const pages = pdf.length ? pdf : [];
+        // In the order of their names, as a phone or scanner numbers them.
+        for (const f of pdf.length ? [] : chosen.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }))) pages.push(await pagePicture(f));
+        await api.uploads.add({ org: name, deadline: deadline.value }, pages);
+        toast("জমা হয়েছে। পড়া শেষ হলে অ্যাপে নিজে থেকেই আসবে।");
+        await refreshPage("uploads", "circulars");
+      } catch (error) {
+        wrong.textContent = error instanceof RangeError ? "একটা ছবি খুব ছোট, লেখা পড়া যাবে না। বড় ছবি দিন।"
+          : error instanceof api.ApiError ? error.message : "একটা ছবি খোলা যায়নি। JPG বা PNG ছবি দিন।";
+        send.disabled = false;
+      }
+    },
+  },
+  h("h2", {}, "PDF বা ছবি দিয়ে যোগ করুন"),
+  h("p.muted", {}, "টেলিটকে নেই এমন চাকরির মূল বিজ্ঞপ্তি দিন, যেমন ব্যাংকের। তিনটা AI একই কথা বললে তবেই অ্যাপে যাবে।"),
+  h("label", {}, "মূল বিজ্ঞপ্তির PDF, অথবা সব পৃষ্ঠার ছবি", files),
+  h("div.fields", {}, h("label", {}, "প্রতিষ্ঠানের নাম", org), h("label", {}, "আবেদনের শেষ তারিখ", deadline)),
+  wrong,
+  h("div.actions", {}, send));
+  const fill = (m) => {
+    org.value = m.org;
+    deadline.value = m.deadline;
+    form.scrollIntoView({ block: "start", behavior: "smooth" });
+    files.focus({ preventScroll: true });
+  };
+  return { form, fill };
+}
+
+const WORKFLOW = "https://github.com/ronyjaman22/PrepBattle/actions/workflows/update-feed.yml";
+
+/** The files given so far and what became of each. */
+async function uploadsPart() {
+  const [rows, seen] = await Promise.all([get("uploads"), readings()]);
+  if (!rows.length) return [];
+  const card = (r) => {
+    const s = r.deadline < today() ? { state: "over" } : seen[r.id] ?? { state: "waiting" };
+    const [tag, text] = {
+      shown: ["span.tag.new", `অ্যাপে আছে, ${bn(s.posts)} ধরনের পদ${s.vacancies ? `, ${n(s.vacancies, " জন")}` : ""}। একবার মিলিয়ে দেখুন।`],
+      known: ["span.tag", "এই সার্কুলার অ্যাপে আগে থেকেই আছে, তাই আবার যোগ হয়নি।"],
+      stuck: ["span.tag.error", `অ্যাপে যায়নি। ${reason(s.why, dayBn)}`],
+      over: ["span.tag", "আবেদনের সময় শেষ, অ্যাপে আর দেখায় না।"],
+    }[s.state] ?? ["span.tag.update", s.why ? "একবার পড়া হয়েছে, নিশ্চিত হতে আবার পড়া হবে।" : "পড়ার অপেক্ষায়।"];
+    const label = { shown: "অ্যাপে আছে", known: "আগেই আছে", stuck: "আটকেছে", over: "সময় শেষ" }[s.state] ?? "অপেক্ষায়";
+    return savedCard("uploads", h("span", {}, r.org, h(tag, {}, label)), [
+      h("p", {}, text),
+      h("p.muted", {}, `শেষ ${dayBn(r.deadline)}, দেওয়া হয়েছে ${dayOf(r.created_at)} `, r.files.map((f, i) =>
+        h("a", { href: api.uploads.fileUrl(f), target: "_blank", rel: "noopener noreferrer" }, r.files.length > 1 ? ` ছবি ${bn(i + 1)}` : " ফাইল দেখুন"))),
+    ], api.uploads, r.id, r.org);
+  };
+  const waiting = rows.some((r) => r.deadline >= today() && (seen[r.id]?.state ?? "waiting") === "waiting");
+  return [
+    h("h2", {}, "আপনার দেওয়া ফাইল"),
+    waiting ? h("p.muted", {}, "GitHub দিনে কয়েকবার নিজে পড়ে, তাই কয়েক ঘণ্টা লাগতে পারে। তাড়া থাকলে ",
+      h("a", { href: WORKFLOW, target: "_blank", rel: "noopener noreferrer" }, "এই পাতায়"), " গিয়ে Run workflow চাপুন।") : "",
+    ...rows.map(card),
+  ];
+}
+
 /** Recruitments other sites tell of and the app lacks. Without the list the page still works. */
-async function missingPart(own) {
+async function missingPart(own, fill) {
   let list;
   try {
     list = await missing(own, today());
@@ -420,6 +501,7 @@ async function missingPart(own) {
       h("div", {}, h("h3", {}, m.org, h("span.tag", {}, FROM[m.kind] ?? "")),
         h("p.muted", {}, [m.count ? n(m.count, " জন") : "পদসংখ্যা জানা নেই", m.deadline ? `শেষ ${dayBn(m.deadline)}` : "শেষ তারিখ জানা নেই"].join(", "))),
       h("div.actions", {},
+        h("button", { type: "button", onclick: () => fill(m) }, "ফাইল দিন"),
         m.host && outside(`https://${m.host}/`, "মূল সাইট"),
         outside(m.link, "কোথায় দেখা গেছে"),
         h("button.plain", { type: "button", onclick: () => {
@@ -441,6 +523,9 @@ async function missingPart(own) {
 
 async function circularsPage() {
   const all = await get("circulars");
+  const { form, fill } = uploadForm();
+  // Without its table the rest of the page still works, and the form says what is wanting.
+  const given = await uploadsPart().catch((e) => [problem(e)]);
   const card = (c) => savedCard("circulars", c.org, [
     h("p", {}, c.posts.map((p) => (p.count ? `${p.name} (${n(p.count, " জন")})` : p.name)).join(", ")),
     h("p.muted", {}, `আবেদনের শেষ তারিখ ${dayBn(c.deadline)}`),
@@ -448,11 +533,12 @@ async function circularsPage() {
   const [running, over] = [all.filter((c) => c.deadline >= today()), all.filter((c) => c.deadline < today())];
   return [
     pageHead("সার্কুলার", "টেলিটক আর সরকারি অফিসের সাইটেরগুলো নিজে থেকেই আসে।", addButton("circulars")),
-    h("h2", {}, "আপনার যোগ করা"),
+    form,
+    ...given,
+    running.length ? h("h2", {}, "এক্সেল দিয়ে যোগ করা") : "",
     ...running.map(card),
-    running.length ? "" : empty("এখন কোনো চলতি সার্কুলার নেই।"),
     over.length ? h("details", {}, h("summary", {}, `তারিখ পার হয়েছে ${n(over.length, "টি")}, অ্যাপে আর দেখায় না`), over.map(card)) : "",
-    ...(await missingPart(running)),
+    ...(await missingPart(running, fill)),
   ];
 }
 
