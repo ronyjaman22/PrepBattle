@@ -2,6 +2,7 @@
 # The paper is written by the first run after 5:00 Bangladesh time. If it fails,
 # yesterday's edition stays up, what was written is kept in unfinished.json,
 # and the next run goes on from there, five times a day at most. GitHub leaves out many timed runs, so two are asked for.
+# Then it reads a few official notices: page pictures and facts two readings agree on.
 # The files go to a separate "feed" branch, which the app reads.
 # scripts/publish_feed_code.py puts this file and the code it runs on GitHub.
 # Needs a repository secret named GEMINI_API_KEY for the newspaper.
@@ -24,7 +25,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 165
+    timeout-minutes: 215
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -52,11 +53,22 @@ jobs:
           else
             python -m autopilot_engine.feed_job daily-paper --out out
           fi
+      # After the paper, which needs the same free Gemini quota more.
+      - name: Read the official notices
+        if: always() && hashFiles('out/circulars.json') != ''
+        continue-on-error: true
+        timeout-minutes: 45
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          sudo apt-get install -yq poppler-utils || (sudo apt-get update -q && sudo apt-get install -yq poppler-utils)
+          pip install -q pillow==13.0.0
+          python -m autopilot_engine.feed_job notices --out out
       - name: Publish to the feed branch
         if: always() && hashFiles('out/circulars.json') != ''
         run: |
           cd out
-          rm -f *.tmp papers/*.tmp
+          find . -name "*.tmp" -delete
           git init -q -b feed
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

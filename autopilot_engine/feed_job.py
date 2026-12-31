@@ -19,6 +19,7 @@ from .config import AutopilotConfig
 from .daily_paper import make_edition
 from .feeds import BD_TIME, update_circulars
 from .gemini_client import GeminiAutopilotClient
+from .notices import mark, update_notices
 
 
 PATIENCE = 90 * 60  # seconds in which a run may begin another round; the workflow stops it at 150 minutes
@@ -46,6 +47,7 @@ def _key_state(config: AutopilotConfig) -> str:
 
 def update_feed(out: Path) -> int:
     report = update_circulars(out) | update_admissions(out)
+    mark(out)
     _tell(report)
     # Published too, so a site that stopped answering can be seen from outside.
     report["ran_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -86,14 +88,27 @@ def daily_paper(out: Path, force: bool = False) -> int:
     return 0 if report["ok"] else 1
 
 
+def notices(out: Path) -> int:
+    """Pictures and checked facts of the official notices, a few a day."""
+    key = AutopilotConfig.from_env().gemini_api_key
+    if not key:
+        return 0
+    report = update_notices(out, key)
+    _tell(report)
+    path = out / "report.json"
+    whole = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    path.write_text(json.dumps(whole | {"notices": report}, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("job", choices=["update-feed", "daily-paper"])
+    parser.add_argument("job", choices=["update-feed", "daily-paper", "notices"])
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    return update_feed(args.out) if args.job == "update-feed" else daily_paper(args.out)
+    return {"update-feed": update_feed, "daily-paper": daily_paper, "notices": notices}[args.job](args.out)
 
 
 if __name__ == "__main__":

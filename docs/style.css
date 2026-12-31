@@ -189,7 +189,7 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } legend { padding: 0
 /* Sign-in */
 .sign-in { display: grid; gap: 16px; width: min(400px, calc(100vw - 28px)); margin: 12vh auto 0; padding: 30px 28px; border: 1px solid var(--line); border-radius: 22px; background: #fff; }
 .sign-in h1 { font-size: 23px; }
-.sign-in img {  }
+
 .sign-in .error:empty { display: none; }
 
 @media (max-width: 860px) {
