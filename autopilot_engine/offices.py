@@ -1,0 +1,315 @@
+"""Finds job notices on the government offices' own websites.
+
+Teletalk's list has most government jobs, not all. The offices' sites are built
+alike: /pages/notices is a table of titles, dates and official files. Once a day
+every site's first page is read, one request each. Titles that look like an open
+recruitment are then read by three Gemini models.
+
+There is no second list to compare with here, so the rule is stricter than in
+notices.py: all three must give the same office, last date, posts and number of
+vacancies, or nothing is shown.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import re
+import time
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import urlsplit
+
+from . import notices as n
+
+PORTAL = "https://bangladesh.gov.bd/views/"
+LISTS = ("ministry-and-directorate-list", "directorates-n-others", "other-offices-list")
+ALWAYS = {"bpsc.gov.bd", "ntrca.gov.bd", "dpe.gov.bd"}
+# Bank branches and old addresses that no longer answer.
+SKIP_HOSTS = re.compile(r"krishibank|\.portal\.gov\.bd$")
+FRESH_DAYS = 30
+A_DAY = 4  # office notices read in one quota day, three requests each
+TRIES = 2
+STORE = "objectstorage.ap-dcc-gazipur-1.oraclecloud15.com"
+
+_nfc = lambda text: unicodedata.normalize("NFC", text)
+_JOB = re.compile(_nfc(r"নিয়োগ.{0,25}বিজ্ঞপ্তি|বিজ্ঞপ্তি.{0,12}নিয়োগ|জনবল নিয়োগ|পদে (?:সরাসরি )?নিয়োগ|recruitment notice|job circular|vacancy (?:notice|announcement)"), re.I)
+_NOT = re.compile(_nfc(
+    r"ফলাফল|ফল প্রকাশ|নিয়োগ ?পত্র|নিয়োগ ?আদেশ|নিয়োগাদেশ|আদেশ|প্রজ্ঞাপন|মৌখিক|লিখিত|ব্যবহারিক|প্রবেশ ?পত্র|সময়সূচ|সিডিউল|তালিকা|দরপত্র|টেন্ডার|দরপ্রস্তাব|"
+    r"পদায়ন|পদোন্নতি|বদলি|বদলী|এজেন্ট|ডিলার|আইনজীবী|কৌঁসুলি|ঠিকাদার|পরামর্শক|সরবরাহ|ইজারা|আউটসোর্সিং|স্বাস্থ্য পরীক্ষা|যোগদান|উত্তীর্ণ|সুপারিশ|প্যানেল|পরীক্ষা|"
+    r"ছাড়পত্র|বিধিমালা|কমিটি|নিয়োগপ্রাপ্ত|রোল|রিপোর্টিং|প্রেস রিলিজ|স্থগিত|বাতিল|ইন্টার্ন|কোর্স|বিসিএস|বিদেশ|জর্ডান|ক্রেতা|তারিখ, সময়|কেন্দ্রের|\S+কে\s.*পদে নিয়োগ|tender|\bfirm\b|e-gp|intern"), re.I)
+_SENIOR = re.compile(_nfc(r"ব্যবস্থাপনা পরিচালক|নির্বাহী পরিচালক|মহাব্যবস্থাপক|চেয়ারম্যান|managing director"), re.I)
+
+EXTRA = """
+Also give:
+"is_vacancy":true only if this paper itself invites applications from the public for paid jobs and prints the posts and the last date (false for results, orders, corrections, tenders, dealers, internships and training),
+"apply_way":"online" or "paper" or "email" or null, "apply_url":"the web address printed for applying" or null.
+The fee here may have no service charge: then give only fee_total. sms_code is null unless the notice prints an SMS to 16222."""
+PROMPT = n.PROMPT + EXTRA.replace("{", "{{").replace("}", "}}")
+
+
+# ---------------------------------------------------------------------------
+# The sites
+# ---------------------------------------------------------------------------
+def words(fragment: str) -> str:
+    return re.sub(r"\s+", " ", _nfc(html.unescape(re.sub(r"<[^>]+>", " ", fragment)))).strip()
+
+
+def hosts(get: Callable[[str], tuple[bytes, str]] = n.fetch) -> list[str]:
+    found = set(ALWAYS)
+    for name in LISTS:
+        page = get(PORTAL + name)[0].decode("utf-8", "replace")
+        for link in re.findall(r"""href=["'](https?://[^"'\s]+)""", page):
+            host = (urlsplit(html.unescape(link)).hostname or "").removeprefix("www.")
+            if host.endswith(".gov.bd") and host != "bangladesh.gov.bd" and not SKIP_HOSTS.search(host):
+                found.add(host)
+    return sorted(found)
+
+
+def looks_open(title: str) -> bool:
+    title = _nfc(title)
+    return bool(_JOB.search(title)) and not _NOT.search(title)
+
+
+def rows(host: str, page: str) -> list[dict[str, Any]]:
+    """The notices of one page: title, date and official files."""
+    out = []
+    for row in re.findall(r"(?s)<tr.*?</tr>", page):
+        text = words(row)
+        when = re.findall(r"\b(\d{2})-(\d{2})-(20\d{2})\b", n.plain(text))
+        files = re.findall(rf"""https://{re.escape(STORE)}/[^"'\s<>]+?\.(?:pdf|jpe?g|png)""", html.unescape(row), re.I)
+        if when and files:
+            d, m, y = when[-1]
+            title = re.sub(r"^\s*[\d০-৯]+\s+", "", text.split("-->")[0]).strip()
+            out.append({"host": host, "title": title[:300], "date": f"{y}-{m}-{d}", "files": list(dict.fromkeys(files))[:3]})
+    return out
+
+
+def quick(url: str) -> tuple[bytes, str]:
+    return n.fetch(url, 12)
+
+
+def scan(names: list[str], today: date, get: Callable[[str], tuple[bytes, str]] = quick) -> tuple[list[dict[str, Any]], int]:
+    """Open recruitments by their titles, and how many sites answered."""
+    def one(host: str) -> list[dict[str, Any]] | None:
+        try:
+            return rows(host, get(f"https://{host}/pages/notices")[0].decode("utf-8", "replace"))
+        except (OSError, ValueError):
+            return None
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        pages = list(pool.map(one, names))
+    oldest = (today - timedelta(days=FRESH_DAYS)).isoformat()
+    found = [r for page in pages for r in page or [] if oldest <= r["date"] <= today.isoformat() and looks_open(r["title"])]
+    for r in found:
+        r["id"] = "off_" + hashlib.sha1(r["files"][0].encode()).hexdigest()[:12]
+    return found, sum(page is not None for page in pages)
+
+
+def told_already(found: dict[str, Any], portal: list[dict[str, Any]]) -> bool:
+    """Whether the government list has this one, so that reading it would be a waste."""
+    for c in portal:
+        if abs((date.fromisoformat(c["published"] or found["date"]) - date.fromisoformat(found["date"])).days) > 12:
+            continue
+        site = (urlsplit(c.get("website") or "").hostname or "").removeprefix("www.")
+        teletalk = (urlsplit(c["apply_url"]).hostname or "").split(".")[0]
+        if found["host"] in (site, f"{teletalk}.gov.bd") or n.squash(c["org"]) in n.squash(found["title"]):
+            return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Three readings
+# ---------------------------------------------------------------------------
+def _posts(reading: dict[str, Any]) -> list[dict[str, Any]]:
+    return [p | {"count": n.number(p.get("count")) or 0} for p in reading.get("posts") or [] if isinstance(p, dict) and n.squash(p.get("name"))]
+
+
+def unanimous(readings: list[dict[str, Any]], today: date) -> dict[str, Any] | str:
+    """The circular all readings describe, or in words where they part."""
+    first = readings[0]
+    if any(r.get("is_vacancy") is not True for r in readings):
+        return "not an open recruitment"
+    ends = {n.day(r.get("end")) for r in readings}
+    if len(ends) != 1 or None in ends:
+        return "the last date is not certain"
+    end = ends.pop()
+    if not today.isoformat() <= end <= (today + timedelta(days=120)).isoformat():
+        return "closed already"
+    # One reading may add the ministry or the address, so the shortest name is taken if the others hold it.
+    names = sorted((re.sub(r"\s+", " ", str(r.get("org") or "")).strip() for r in readings), key=len)
+    office = names[0]
+    if not 5 <= len(office) <= 140 or any(n.alike(office, x) < 0.85 and n.squash(office) not in n.squash(x) for x in names[1:]):
+        return "the office is not certain"
+    posts = [_posts(r) for r in readings]
+    named = [{"name": re.sub(r"\s+", " ", str(p["name"])).strip(), "count": p["count"]} for p in posts[0]]
+    spellings = [[p["name"]] for p in named]
+    for other in posts[1:]:
+        pairs = n.pair_posts(named, other)
+        if not named or len(other) != len(named) or len(pairs) != len(named) or any(pairs[i]["count"] != p["count"] for i, p in enumerate(named)):
+            return "the posts are not certain"
+        for i, p in enumerate(named):
+            spellings[i].append(re.sub(r"\s+", " ", str(pairs[i]["name"])).strip())
+    # The spelling nearest to the others: one reading may have misread a letter.
+    for post, ways in zip(named, spellings):
+        post["name"] = max(ways, key=lambda w: sum(n.alike(w, x) + (w == x) for x in ways))
+    links = {(urlsplit(str(r.get("apply_url") or "")).hostname or "").lower() for r in readings}
+    host = links.pop() if len(links) == 1 else ""
+    starts = {n.day(r.get("start")) for r in readings}
+    start = starts.pop() if len(starts) == 1 else None
+    return {
+        "org": office, "apply_url": f"https://{host}/" if re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", host) else "",
+        "published": start if start and start <= end else "", "deadline": end,
+        "vacancies": sum(p["count"] for p in named), "vacancy_open": any(p["count"] == 0 for p in named), "posts": named,
+    }
+
+
+def facts(circular: dict[str, Any], readings: list[dict[str, Any]]) -> dict[str, Any]:
+    """What the first reading shares with every other one."""
+    clean = [r | {"posts": _posts(r)} for r in readings]
+    teletalk = (urlsplit(circular["apply_url"]).hostname or "").endswith(".teletalk.com.bd")
+    whole, *more = [n.agree(circular, clean[0], other, teletalk) for other in clean[1:]]
+    for other in more:
+        for mine, theirs in zip(whole["posts"], other["posts"]):
+            for key in [k for k in mine if mine[k] != theirs.get(k)]:
+                del mine[key]
+        for key in list(whole):
+            if key in ("posts", "documents", "documents_whole") or whole[key] == other.get(key):
+                continue
+            if key == "age_exceptions":
+                whole[key] = True
+            elif key == "one_post_only":
+                whole[key] = False
+            elif key in ("districts", "only", "except"):
+                whole["districts"] = "look"
+            else:
+                del whole[key]
+        if "documents" in whole:
+            whole["documents"] = [d for d in whole["documents"] if d in other.get("documents", [])]
+            whole["documents_whole"] = whole.get("documents_whole", False) and other.get("documents_whole", False)
+    if whole["districts"] != "listed":
+        whole.pop("only", None)
+        whole.pop("except", None)
+    ways = {r.get("apply_way") for r in readings}
+    whole["apply"] = "teletalk" if teletalk else ways.pop() if len(ways) == 1 and ways <= {"online", "paper", "email"} else "look"
+    return whole
+
+
+def read(found: dict[str, Any], ask: n.Ask, spent: set[str], today: date, get: Callable[[str], tuple[bytes, str]] = n.fetch,
+         paint: Callable[[bytes], list[Any]] = n.draw) -> tuple[dict[str, Any], dict[str, Any], list[Any]] | str:
+    data, _ = get(found["files"][0])
+    if len(data) > n.MAX_BYTES:
+        return "the file is too large"
+    pages = paint(data)
+    pictures, readings, problem = n.halves(pages), [], ""
+    for model in n.MODELS:
+        if model in spent:
+            continue
+        try:
+            answer = ask(model, pictures)
+        except n.QuotaSpent:
+            continue
+        except RuntimeError as exc:
+            problem = str(exc)
+            continue
+        if not isinstance(answer, dict):
+            continue
+        readings.append(answer)
+        # The first reading alone can show that the others are not worth their quota.
+        seen = unanimous(readings, today)
+        if isinstance(seen, str):
+            return seen
+        if len(readings) == 3:
+            return seen, facts(seen, readings) | {"pdf": found["files"][0]}, pages
+    if len(n.MODELS) - len(spent) < 3:
+        raise n.QuotaSpent("fewer than three models left today")
+    raise RuntimeError(problem or "too few answers")
+
+
+# ---------------------------------------------------------------------------
+# The job
+# ---------------------------------------------------------------------------
+def update_offices(out: Path, key: str, minutes: float = 25, ask: n.Ask | None = None, a_day: int = A_DAY,
+                   get: Callable[[str], tuple[bytes, str]] = n.fetch, paint: Callable[[bytes], list[Any]] = n.draw) -> dict[str, Any]:
+    started, now = time.monotonic(), datetime.now(timezone.utc)
+    today, quota_day = now.astimezone(timezone(timedelta(hours=6))).date(), now.astimezone(n.PACIFIC).date().isoformat()
+    path = out / "notices" / "offices.json"
+    state = {"items": [], "found": [], "seen": {}, "hosts": [], "scanned": "", "sites": 0} | n._load(path)
+    report: dict[str, Any] = {"new": [], "why": {}}
+    if state["scanned"] != today.isoformat():
+        try:
+            state["hosts"] = hosts(get)
+        except OSError as exc:
+            report["hosts"] = str(exc)[:120]
+        if state["hosts"]:
+            found, sites = scan(state["hosts"], today, quick if get is n.fetch else get)
+            report["sites"] = sites
+            # A day on which hardly any site answers says something about the network, not about jobs.
+            if sites * 2 >= len(state["hosts"]):
+                state |= {"found": found, "scanned": today.isoformat(), "sites": sites}
+    state["items"] = [i for i in state["items"] if i["deadline"] >= today.isoformat()]
+    if state.get("day") != quota_day:
+        state |= {"day": quota_day, "read": 0, "failed": {}}
+    portal = [i for i in n._load(out / "circulars.json").get("items", []) if i["id"].startswith("gov_")]
+    done = {i["id"] for i in state["items"]}
+    waiting, titles = [], set()
+    # One notice often stands on the sites of several offices.
+    for f in sorted(state["found"], key=lambda f: (state["failed"].get(f["id"], 0), bool(_SENIOR.search(f["title"])), f["date"] < (today - timedelta(days=15)).isoformat(), f["host"])):
+        name = n.squash(re.sub(_nfc("সংশোধ\\S*"), "", f["title"]))
+        last = state["seen"].get(f["id"], {})
+        if f["id"] in done or last.get("times", 0) >= TRIES or last.get("day") == quota_day or told_already(f, portal):
+            continue
+        if any(n.SequenceMatcher(None, name, t, autojunk=False).ratio() > 0.85 for t in titles):
+            continue
+        titles.add(name)
+        waiting.append(f)
+    spent: set[str] = set()
+    question, asked = ask or n.gemini(key, spent, PROMPT), 0
+
+    def counted(model: str, pictures: list[bytes]) -> dict[str, Any]:
+        nonlocal asked
+        asked += 1
+        return question(model, pictures)
+
+    report["waiting"] = [f"{f['host']}: {f['title'][:90]}" for f in waiting]
+    for f in waiting:
+        if state["read"] >= a_day or time.monotonic() - started > minutes * 60:
+            break
+        asked = 0
+        try:
+            result = read(f, counted, spent, today, get, paint)
+        except n.QuotaSpent:
+            report["quota"] = "spent"
+            state["read"] = a_day
+            break
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError, n.subprocess.SubprocessError) as exc:
+            report["why"][f["id"]] = f"{type(exc).__name__}: {exc}"[:160].replace(key or "\0", "***")
+            state["failed"][f["id"]] = state["failed"].get(f["id"], 0) + 1
+            state["read"] += 1 if asked else 0
+            n._save(path, state)
+            continue
+        # A first reading that ends it costs a third of a notice.
+        state["read"] += asked / 3
+        if isinstance(result, str):
+            again = result.endswith("not certain")
+            state["seen"][f["id"]] = {"day": quota_day, "times": state["seen"].get(f["id"], {}).get("times", 0) + 1 if again else TRIES, "why": result}
+            report["why"][f["id"]] = result
+        else:
+            circular, told, pages = result
+            circular |= {"id": f["id"], "website": f"https://{f['host']}/", "listed": f["date"]}
+            if any(n.same_circular(circular, i) for i in portal + state["items"]):
+                state["seen"][f["id"]] = {"day": quota_day, "times": TRIES, "why": "known already"}
+            else:
+                n.save_pages(out / "notices" / f["id"], told, pages)
+                state["items"].append(circular)
+                report["new"].append(f["id"])
+        n._save(path, state)
+    known = {f["id"] for f in state["found"]}
+    state["seen"] = {k: v for k, v in state["seen"].items() if k in known}
+    n._save(path, state)
+    n.mark(out)
+    report["shown"] = len(state["items"])
+    return report

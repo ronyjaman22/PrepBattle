@@ -12,6 +12,7 @@ Needs Pillow, and poppler's pdftoppm (on Windows the system's own reader).
 from __future__ import annotations
 
 import base64
+import functools
 import io
 import json
 import re
@@ -75,17 +76,22 @@ class QuotaSpent(RuntimeError):
 # ---------------------------------------------------------------------------
 # Finding and drawing the notice
 # ---------------------------------------------------------------------------
-def fetch(url: str) -> tuple[bytes, str]:
+@functools.cache
+def _trust() -> ssl.SSLContext:
     # Many of these government sites only speak older ciphers. Certificates are still checked.
     context = ssl.create_default_context()
     context.set_ciphers("DEFAULT:@SECLEVEL=1")
     # Some also leave out the middle certificates of their chain. These two, sent by the
     # others, lead to a root the system trusts by itself.
     context.load_verify_locations(Path(__file__).with_name("teletalk_chain.pem"))
+    return context
+
+
+def fetch(url: str, seconds: float = 30) -> tuple[bytes, str]:
     parts = urlsplit(url)
     url = parts._replace(path=quote(parts.path, safe="/%")).geturl()
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; PrepFeedReader/1.0)"})
-    with urllib.request.urlopen(req, timeout=30, context=context) as resp:
+    with urllib.request.urlopen(req, timeout=seconds, context=_trust()) as resp:
         return resp.read(MAX_BYTES + 1), resp.geturl()
 
 
@@ -127,8 +133,15 @@ def find_pdfs(apply_url: str, get: Callable[[str], tuple[bytes, str]] = fetch) -
 
 
 def draw(pdf: bytes) -> list[Any]:
-    """The pages as grey pictures, 1500 pixels wide."""
+    """The pages as grey pictures, 1500 pixels wide. A photo of a notice is one page."""
     from PIL import Image
+
+    if pdf[:3] == b"\xff\xd8\xff" or pdf[:4] == b"\x89PNG":
+        with Image.open(io.BytesIO(pdf)) as image:
+            grey = image.convert("L")
+        if grey.width < 700:
+            raise ValueError("the picture is too small to read")
+        return [grey.resize((1500, round(grey.height * 1500 / grey.width)))]
 
     with tempfile.TemporaryDirectory() as folder:
         source = Path(folder, "in.pdf")
@@ -164,9 +177,9 @@ def halves(pages: list[Any]) -> list[bytes]:
 # ---------------------------------------------------------------------------
 # Asking
 # ---------------------------------------------------------------------------
-def gemini(key: str, spent: set[str]) -> Ask:
+def gemini(key: str, spent: set[str], prompt: str = PROMPT) -> Ask:
     def ask(model: str, pictures: list[bytes]) -> dict[str, Any]:
-        parts: list[dict[str, Any]] = [{"text": PROMPT.format(today=date.today().isoformat())}]
+        parts: list[dict[str, Any]] = [{"text": prompt.format(today=date.today().isoformat())}]
         parts += [{"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(p).decode()}} for p in pictures]
         body = json.dumps({"contents": [{"parts": parts}], "generationConfig": {
             "responseMimeType": "application/json", "mediaResolution": "MEDIA_RESOLUTION_HIGH"}}).encode()
@@ -281,7 +294,7 @@ def fits(circular: dict[str, Any], reading: dict[str, Any]) -> bool:
 USUAL_TOTALS = {56, 112, 168, 223, 224, 335, 336, 558, 560, 1115, 1120}
 
 
-def _fee(base: Any, charge: Any, total: Any) -> int | None:
+def teletalk_fee(base: Any, charge: Any, total: Any) -> int | None:
     base, charge, total = number(base), number(charge), number(total)
     if total in USUAL_TOTALS and (not charge or base == total):
         return total  # the notice prints only the whole sum
@@ -307,8 +320,17 @@ def _names(value: Any) -> list[str] | None:
     return sorted(squash(v) for v in value) if isinstance(value, list) and value else None
 
 
-def agree(circular: dict[str, Any], a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
-    """The facts both readings share. What they do not share is left out."""
+def agree(circular: dict[str, Any], a: dict[str, Any], b: dict[str, Any], teletalk: bool = True) -> dict[str, Any]:
+    """The facts both readings share. What they do not share is left out.
+
+    Outside [teletalk] there is no service charge to check a fee with, so more
+    readings must be compared by the caller."""
+    def _fee(base: Any, charge: Any, total: Any) -> int | None:
+        if teletalk:
+            return teletalk_fee(base, charge, total)
+        total = number(total)
+        return total if total and 10 <= total <= 5000 else None
+
     def both(make: Callable[[dict[str, Any]], Any]) -> Any:
         one, two = make(a), make(b)
         return one if one is not None and one == two else None
@@ -365,7 +387,7 @@ def agree(circular: dict[str, Any], a: dict[str, Any], b: dict[str, Any]) -> dic
     if hours in (24, 48, 72, 96, 120):
         facts["fee_hours"] = hours
     code = both(lambda r: str(r.get("sms_code") or "").strip().upper() or None)
-    if code and re.fullmatch(r"[A-Z][A-Z0-9_-]{1,14}", code) and code.lower() in urlsplit(circular["apply_url"]).hostname.lower():
+    if code and re.fullmatch(r"[A-Z][A-Z0-9_-]{1,14}", code) and code.lower() in (urlsplit(circular["apply_url"]).hostname or "").lower():
         facts["sms_code"] = code
 
     # Who may apply matters most: any doubt becomes a warning instead of silence.
@@ -464,12 +486,42 @@ def _save(path: Path, data: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
+def save_pages(place: Path, facts: dict[str, Any], pages: list[Any]) -> None:
+    place.mkdir(parents=True, exist_ok=True)
+    for i, page in enumerate(pages, 1):
+        page.resize((1080, round(page.height * 1080 / page.width))).save(place / f"{i}.webp", "WEBP", quality=55, method=6)
+    _save(place / "notice.json", facts | {"version": 1, "pages": len(pages), "read_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+
+
+def same_circular(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """One recruitment that two places tell about."""
+    if a["deadline"] != b["deadline"]:
+        return False
+    hosts = [urlsplit(c["apply_url"]).hostname for c in (a, b)]
+    if hosts[0] and hosts[0] == hosts[1]:
+        return True
+    if sorted(p["count"] for p in a["posts"]) != sorted(p["count"] for p in b["posts"]):
+        return False
+    return alike(a["org"], b["org"]) >= 0.8 or len(pair_posts(a["posts"], b["posts"])) == len(a["posts"])
+
+
+def merge_offices(out: Path, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The government list, and after it what only the offices' own sites have."""
+    items = [i for i in items if not i["id"].startswith("off_")]
+    today = datetime.now(timezone(timedelta(hours=6))).date().isoformat()
+    for extra in _load(out / "notices" / "offices.json").get("items", []):
+        if extra["deadline"] >= today and not any(same_circular(extra, i) for i in items):
+            items.append(dict(extra))
+    return sorted(items, key=lambda i: min(i.get("listed") or i["published"], today), reverse=True)
+
+
 def mark(out: Path) -> None:
     """Tells the app which circulars have a notice, and drops those no longer listed."""
     path, folder = out / "circulars.json", out / "notices"
     feed = _load(path)
     if not feed.get("items"):
         return
+    feed["items"] = merge_offices(out, feed["items"])
     for item in feed["items"]:
         notice = _load(folder / item["id"] / "notice.json")
         item.pop("notice", None)
@@ -481,7 +533,7 @@ def mark(out: Path) -> None:
     _save(path, feed)
     ids = {item["id"] for item in feed["items"]}
     for old in folder.iterdir() if folder.exists() else []:
-        if old.is_dir() and old.name.startswith("gov_") and old.name not in ids:
+        if old.is_dir() and old.name.startswith(("gov_", "off_")) and old.name not in ids:
             shutil.rmtree(old)
 
 
@@ -502,7 +554,7 @@ def update_notices(out: Path, key: str, minutes: float = 40, ask: Ask | None = N
         asked += 1
         return question(model, pictures)
 
-    items = _load(out / "circulars.json").get("items", [])
+    items = [i for i in _load(out / "circulars.json").get("items", []) if i["id"].startswith("gov_")]
     today = now.astimezone(timezone(timedelta(hours=6))).date().isoformat()
     state["tried"] = {k: v for k, v in state["tried"].items() if k in {i["id"] for i in items}}
     report: dict[str, Any] = {"new": [], "left": 0, "why": {}}
@@ -544,11 +596,7 @@ def update_notices(out: Path, key: str, minutes: float = 40, ask: Ask | None = N
             state["read"] += 0 if result == "no notice on the page" else 1
         else:
             facts, pages = result
-            place = folder / item["id"]
-            place.mkdir(parents=True, exist_ok=True)
-            for i, page in enumerate(pages, 1):
-                page.resize((1080, round(page.height * 1080 / page.width))).save(place / f"{i}.webp", "WEBP", quality=55, method=6)
-            _save(place / "notice.json", facts | {"version": 1, "pages": len(pages), "read_at": now.isoformat(timespec="seconds")})
+            save_pages(folder / item["id"], facts, pages)
             state["tried"].pop(item["id"], None)
             state["read"] += 1
             report["new"].append(item["id"])

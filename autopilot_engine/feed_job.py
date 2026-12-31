@@ -20,6 +20,7 @@ from .daily_paper import make_edition
 from .feeds import BD_TIME, update_circulars
 from .gemini_client import GeminiAutopilotClient
 from .notices import mark, update_notices
+from .offices import update_offices
 
 
 PATIENCE = 90 * 60  # seconds in which a run may begin another round; the workflow stops it at 150 minutes
@@ -89,11 +90,15 @@ def daily_paper(out: Path, force: bool = False) -> int:
 
 
 def notices(out: Path) -> int:
-    """Pictures and checked facts of the official notices, a few a day."""
+    """Pictures and checked facts of the official notices, a few a day, and jobs only the offices' own sites tell of."""
     key = AutopilotConfig.from_env().gemini_api_key
     if not key:
         return 0
     report = update_notices(out, key)
+    try:
+        report["offices"] = update_offices(out, key)
+    except Exception as exc:  # the government list and its notices are published all the same
+        report["offices"] = {"error": f"{type(exc).__name__}: {exc}"[:300].replace(key, "***")}
     _tell(report)
     path = out / "report.json"
     whole = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}

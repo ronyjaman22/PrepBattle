@@ -3,6 +3,7 @@
 # yesterday's edition stays up, what was written is kept in unfinished.json,
 # and the next run goes on from there, five times a day at most. GitHub leaves out many timed runs, so two are asked for.
 # Then it reads a few official notices: page pictures and facts two readings agree on.
+# Once a day it also looks through the government offices' own sites for jobs that list lacks.
 # The files go to a separate "feed" branch, which the app reads.
 # scripts/publish_feed_code.py puts this file and the code it runs on GitHub.
 # Needs a repository secret named GEMINI_API_KEY for the newspaper.
@@ -25,7 +26,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 215
+    timeout-minutes: 245
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -57,7 +58,7 @@ jobs:
       - name: Read the official notices
         if: always() && hashFiles('out/circulars.json') != ''
         continue-on-error: true
-        timeout-minutes: 45
+        timeout-minutes: 75
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
