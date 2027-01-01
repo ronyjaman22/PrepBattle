@@ -33,7 +33,7 @@ SKIP_HOSTS = re.compile(r"krishibank|\.portal\.gov\.bd$")
 FRESH_DAYS = 30
 A_DAY = 12  # office notices read in one quota day, three requests each
 TRIES = 2
-RULES = 2  # one more whenever a rule below lets something through that was turned down before
+RULES = 3  # one more whenever a rule below lets something through that was turned down before
 STORE = "objectstorage.ap-dcc-gazipur-1.oraclecloud15.com"
 
 _nfc = lambda text: unicodedata.normalize("NFC", text)
@@ -48,6 +48,7 @@ EXTRA = """
 Also give:
 "is_vacancy":true only if this paper itself invites applications from the public for paid jobs and prints the posts and the last date (false for results, orders, corrections, tenders, dealers, internships and training),
 "apply_way":"online" or "paper" or "email" or null, "apply_url":"the web address printed for applying" or null.
+"outsourcing":true if the people are taken through outsourcing (আউটসোর্সিং, সেবা ক্রয়), else false.
 "only_changes_earlier":true if this paper by itself only extends the time of, corrects, suspends or cancels an earlier notice, without the full table of posts.
 The pages may be of two papers: a notice, and a later one that extends its time or corrects it. Then take the posts from the notice, with whatever the later paper changes; "end" is the extended time.
 The fee here may have no service charge: then give only fee_total. sms_code is null unless the notice prints an SMS to 16222."""
@@ -163,12 +164,18 @@ def unanimous(readings: list[dict[str, Any]], today: date, known_office: str = "
     for post, ways in zip(named, spellings):
         post["name"] = max(ways, key=lambda w: sum(n.alike(w, x) + (w == x) for x in ways))
     # Often printed without https://.
-    links = {(urlsplit(re.sub(r"^(?!https?://)", "https://", str(r.get("apply_url") or "").strip(), flags=re.I)).hostname or "").lower() for r in readings}
-    host = links.pop() if len(links) == 1 else ""
+    printed = [urlsplit(re.sub(r"^(?!https?://)", "https://", str(r.get("apply_url") or "").strip(), flags=re.I)) for r in readings]
+    links, paths = {(p.hostname or "").lower() for p in printed}, {p.path.rstrip("/") for p in printed}
+    host, path = links.pop() if len(links) == 1 else "", paths.pop() if len(paths) == 1 else ""
+    if not re.fullmatch(r"(?:/[\w.~-]+)+", path, re.A):
+        path = ""
+    # The front page of a job portal is not where one applies.
+    if not path and n.PORTALS.search(host):
+        host = ""
     starts = {n.day(r.get("start")) for r in readings}
     start = starts.pop() if len(starts) == 1 else None
     return {
-        "org": office, "apply_url": f"https://{host}/" if re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", host) else "",
+        "org": office, "apply_url": f"https://{host}{path or '/'}" if re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", host) else "",
         "published": start if start and start <= end else "", "deadline": end,
         "vacancies": sum(p["count"] for p in named), "vacancy_open": any(p["count"] == 0 for p in named), "posts": named,
     }
@@ -205,13 +212,33 @@ def facts(circular: dict[str, Any], readings: list[dict[str, Any]]) -> dict[str,
     return whole
 
 
-def judge(deadline: str, today: date, office: str = "") -> Callable[[list[dict[str, Any]]], dict[str, Any] | str]:
-    """[unanimous], and the last date must be the one told by somebody else, if any."""
+def named(title: str, printed: str) -> str:
+    """The Bangla name another site tells of an office whose notice is in English."""
+    if re.search(r"\bplc\b", printed, re.I):
+        return re.sub(_nfc(r"(?:লিমিটেড|লিঃ|লি\.)$"), _nfc("পিএলসি"), _nfc(title).strip())
+    return title
+
+
+def outsourced(posts: list[dict[str, Any]]) -> None:
+    """These are not posts of the office itself, which an applicant has to know."""
+    for post in posts:
+        if not re.search(_nfc("আউটসোর্সিং|outsourc"), _nfc(post["name"]), re.I):
+            post["name"] += " (আউটসোর্সিং)"
+
+
+def judge(deadline: str, today: date, office: str = "", title: str = "") -> Callable[[list[dict[str, Any]]], dict[str, Any] | str]:
+    """[unanimous], and the last date must be the one told by somebody else, if any.
+
+    That date vouches for the notice, so its office may then go by the [title] told along with it."""
+    bangla = re.compile("[\u0980-\u09ff]")
+
     def look(readings: list[dict[str, Any]]) -> dict[str, Any] | str:
         for r in readings:
             end = n.day(r.get("end"))
             if deadline and end and end != deadline and r.get("is_vacancy") is True:
                 return f"another last date: {end}"
+        if deadline and bangla.search(title):
+            readings = [r if bangla.search(str(r.get("org") or "")) or not r.get("org") else r | {"org": named(title, str(r["org"]))} for r in readings]
         return unanimous(readings, today, office)
     return look
 
@@ -237,7 +264,11 @@ def ask_three(pages: list[Any], ask: n.Ask, spent: set[str], judge: Callable[[li
         if isinstance(seen, str):
             return seen
         if len(readings) == 3:
-            return seen, facts(seen, readings)
+            told = facts(seen, readings)
+            if any(r.get("outsourcing") is True for r in readings):
+                outsourced(seen["posts"])
+                outsourced(told["posts"])
+            return seen, told
     if len(n.MODELS) - len(spent) < 3:
         raise n.QuotaSpent("fewer than three models left today")
     raise RuntimeError(problem or "too few answers")
@@ -256,7 +287,7 @@ def read(found: dict[str, Any], ask: n.Ask, spent: set[str], today: date, get: C
         pages += paint(data)
     if len(pages) > n.MAX_PAGES:
         return "too many pages"
-    result = ask_three(pages, ask, spent, judge(found.get("deadline") or "", today))
+    result = ask_three(pages, ask, spent, judge(found.get("deadline") or "", today, title=found["title"] if found.get("picture") else ""))
     if isinstance(result, str):
         return result
     circular, told = result
@@ -267,8 +298,31 @@ def read(found: dict[str, Any], ask: n.Ask, spent: set[str], today: date, get: C
     if not found.get("deadline") and not (same_name(found["title"], circular["org"], 4) or n.alike(found["title"], circular["org"]) >= 0.6):
         return "another office"
     if bangla.search(found["title"]) and not bangla.search(circular["org"]):
-        circular["org"] = found["title"]
+        circular["org"] = named(found["title"], circular["org"])
     return circular, told | {"pdf": ""}, []
+
+
+# Compared with the printed notices on 2027-01-01. All three are over on 2027-01-10; then this can go.
+MEND = {
+    "off_82a7d37e7fdd": {"org": "ন্যাশনাল ব্যাংক পিএলসি"},
+    "off_b50e7aae3d1d": {"apply_url": "https://www.bdjobs.com/sjibl"},
+    "off_d7e2a4cb2383": {},
+}
+
+
+def mend(item: dict[str, Any], path: Path) -> None:
+    if item["id"] not in MEND:
+        return
+    item |= MEND[item["id"]]
+    told = n._load(path)
+    for post in told.get("posts", []):
+        if "grade" not in post:
+            post.pop("scale", None)
+    if item["id"] == "off_d7e2a4cb2383":
+        outsourced(item["posts"])
+        outsourced(told.get("posts", []))
+    if told:
+        n._save(path, told)
 
 
 # ---------------------------------------------------------------------------
@@ -295,7 +349,11 @@ def update_offices(out: Path, key: str, minutes: float = 25, ask: n.Ask | None =
     state["items"] = [i for i in state["items"] if i["deadline"] >= today.isoformat()]
     # What older rules turned down gets another look under these.
     if state.get("rules") != RULES:
-        state |= {"rules": RULES, "seen": {}}
+        # These two stay true. By the first, others.py reads a paper that extends the time with its notice.
+        true = ("only a change to an earlier notice", "another last date")
+        state |= {"rules": RULES, "seen": {k: v for k, v in state["seen"].items() if v.get("why", "").startswith(true)}}
+    for item in state["items"]:
+        mend(item, out / "notices" / item["id"] / "notice.json")
     if state.get("day") != quota_day:
         state |= {"day": quota_day, "read": 0, "failed": {}}
     portal = [i for i in n._load(out / "circulars.json").get("items", []) if i["id"].startswith("gov_")]

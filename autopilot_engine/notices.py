@@ -50,6 +50,7 @@ PROMPT = """You are given the pages of one official Bangladeshi recruitment noti
 Rules:
 - Today is {today}. Read every digit from the picture itself. The pay scales you remember (2009, 2015) are out of date; a new National Pay Scale 2026 is in force.
 - Bangla digits: ০=0 ১=1 ২=2 ৩=3 ৪=4 ৫=5 ৬=6 ৭=7 ৮=8 ৯=9. Do not take ৪ for 8 or ৭ for 9. Counts are often repeated in words: use both.
+- The pages may be of two notices of one office, each with its own table: then give the posts of both, with the conditions of its own notice for each post.
 - What is not printed, or cannot be read with certainty, is null. Never guess and never fill in what such notices usually say.
 - Bangla text is copied exactly as printed, without the leading (ক), (খ).
 Answer with one JSON object:
@@ -90,9 +91,21 @@ def _trust() -> ssl.SSLContext:
 def fetch(url: str, seconds: float = 30) -> tuple[bytes, str]:
     parts = urlsplit(url)
     url = parts._replace(path=quote(parts.path, safe="/%")).geturl()
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; PrepFeedReader/1.0)"})
-    with urllib.request.urlopen(req, timeout=seconds, context=_trust()) as resp:
-        return resp.read(MAX_BYTES + 1), resp.geturl()
+    agent, data, size = {"User-Agent": "Mozilla/5.0 (compatible; PrepFeedReader/1.0)"}, b"", 0
+    for _ in range(6):
+        req = urllib.request.Request(url, headers=agent | ({"Range": f"bytes={len(data)}-"} if data else {}))
+        with urllib.request.urlopen(req, timeout=seconds, context=_trust()) as resp:
+            rest = re.fullmatch(r"bytes (\d+)-\d+/(\d+)", resp.headers.get("Content-Range") or "") if resp.status == 206 else None
+            if data and not (rest and int(rest[1]) == len(data) and int(rest[2]) == size):
+                data = b""  # it sends the whole file again
+            told = resp.headers.get("Content-Length") or ""
+            if not data:
+                size = int(told) if told.isdigit() else 0
+            # When the line breaks, read() gives what came so far and says nothing.
+            data += resp.read(MAX_BYTES + 1 - len(data))
+            if len(data) >= min(size, MAX_BYTES + 1):
+                return data, resp.geturl()
+    raise OSError(f"only {len(data)} of {size} bytes came")
 
 
 def find_pdfs(apply_url: str, get: Callable[[str], tuple[bytes, str]] = fetch) -> list[str]:
@@ -293,6 +306,19 @@ def fits(circular: dict[str, Any], reading: dict[str, Any]) -> bool:
     return len(pair_posts(circular["posts"], posts)) * 2 >= len(posts)
 
 
+def twins(a: str, b: str) -> bool:
+    """Two notices of one day: the same folder, and the same date or year in the file names."""
+    (folder, one), (other, two) = (urlsplit(u).path.rsplit("/", 1) for u in (a, b))
+    dates = [re.findall(r"20[12]\d(?:[01]\d[0-3]\d)?", name) for name in (one, two)]
+    return folder == other and dates[0] == dates[1] != []
+
+
+def part_of(circular: dict[str, Any], reading: Any) -> bool:
+    """Whether this is one of two notices whose posts the list shows together."""
+    posts = [p for p in reading.get("posts") or [] if isinstance(p, dict)] if isinstance(reading, dict) else []
+    return 0 < len(posts) < len(circular["posts"]) and day(reading.get("end")) == circular["deadline"] and len(pair_posts(circular["posts"], posts)) * 2 > len(posts)
+
+
 # What Teletalk takes in all for the usual fees of 50, 100, 150, 200, 300, 500 and 1000 taka.
 USUAL_TOTALS = {56, 112, 168, 223, 224, 335, 336, 558, 560, 1115, 1120}
 
@@ -354,7 +380,8 @@ def agree(circular: dict[str, Any], a: dict[str, Any], b: dict[str, Any], teleta
                 out["grade"] = grade
             else:
                 grade = None
-            if scale := shared(lambda x: _scale(x, grade)):
+            # Without a grade two sums are no scale: a bank's pay during and after the training, say.
+            if (teletalk or grade) and (scale := shared(lambda x: _scale(x, grade))):
                 out["scale"] = list(scale)
             if ages := shared(_ages):
                 out["age"] = list(ages)
@@ -438,17 +465,23 @@ def read_notice(circular: dict[str, Any], ask: Ask, spent: set[str], get: Callab
     if not links:
         return "no notice on the page"
     reason = "no readable notice"
-    for link in links:
+
+    def drawn(data: bytes) -> list[Any]:
+        return paint(data) if b"%PDF" in data[:1024] and len(data) <= MAX_BYTES else []
+
+    for place, link in enumerate(links):
         data, _ = get(link)
-        if data[:1024].find(b"%PDF") < 0 or len(data) > MAX_BYTES:
-            continue
         try:
-            pages = paint(data)
+            pages = drawn(data)
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             reason = f"pages: {exc}"[:80]
             continue
-        pictures, answers, misfits = halves(pages), [], 0
-        for model in MODELS:
+        if not pages:
+            continue
+        pictures, answers, misfits, joined = halves(pages), [], 0, False
+        models = list(MODELS)
+        while models:
+            model = models.pop(0)
             if model in spent:
                 continue
             try:
@@ -458,6 +491,17 @@ def read_notice(circular: dict[str, Any], ask: Ask, spent: set[str], get: Callab
             except RuntimeError as exc:
                 reason = str(exc)
                 continue
+            if not joined and not answers and place + 1 < len(links) and twins(link, links[place + 1]) and part_of(circular, answer):
+                joined = True
+                data, _ = get(links[place + 1])
+                try:
+                    more = drawn(data)
+                except (ValueError, OSError, subprocess.SubprocessError):
+                    more = []
+                if more and len(pages) + len(more) <= MAX_PAGES:
+                    pages, models, misfits = pages + more, list(MODELS), 0
+                    pictures = halves(pages)
+                    continue
             if not isinstance(answer, dict) or not fits(circular, answer):
                 reason = "the notice does not fit the list"
                 misfits += 1
@@ -496,16 +540,27 @@ def save_pages(place: Path, facts: dict[str, Any], pages: list[Any]) -> None:
     _save(place / "notice.json", facts | {"version": 1, "pages": len(pages), "read_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
 
 
+PORTALS = re.compile(r"(?:^|\.)(?:bdjobs\.com|google\.com|forms\.gle)$")
+
+
 def same_circular(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """One recruitment that two places tell about."""
     if a["deadline"] != b["deadline"]:
         return False
-    hosts = [urlsplit(c["apply_url"]).hostname for c in (a, b)]
-    if hosts[0] and hosts[0] == hosts[1]:
+    hosts = [(urlsplit(c["apply_url"]).hostname or "").removeprefix("www.") for c in (a, b)]
+    # Many offices take their applications on one job portal.
+    if hosts[0] and hosts[0] == hosts[1] and not PORTALS.search(hosts[0]):
         return True
     if sorted(p["count"] for p in a["posts"]) != sorted(p["count"] for p in b["posts"]):
         return False
-    return alike(a["org"], b["org"]) >= 0.8 or len(pair_posts(a["posts"], b["posts"])) == len(a["posts"])
+    near = alike(a["org"], b["org"])
+    if near >= 0.8:
+        return True
+    # Two banks may each seek an unnamed number of Probationary Officers. Without the same
+    # name, only several numbers that are all alike tell of one recruitment.
+    both_bangla = all(re.search("[\u0980-\u09ff]", c["org"]) for c in (a, b))
+    told = len(a["posts"]) > 1 and all(p["count"] for p in a["posts"])
+    return told and (near >= 0.5 or not both_bangla) and len(pair_posts(a["posts"], b["posts"])) == len(a["posts"])
 
 
 def merge_offices(out: Path, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
