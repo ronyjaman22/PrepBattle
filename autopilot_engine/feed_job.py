@@ -22,7 +22,7 @@ from .gemini_client import GeminiAutopilotClient
 from .notices import mark, update_notices
 from .offices import update_offices
 from .others import update_missing
-from .uploads import update_uploads
+from .uploads import remember_edits, update_uploads
 
 
 PATIENCE = 90 * 60  # seconds in which a run may begin another round; the workflow stops it at 150 minutes
@@ -50,6 +50,7 @@ def _key_state(config: AutopilotConfig) -> str:
 
 def update_feed(out: Path) -> int:
     report = update_circulars(out) | update_admissions(out)
+    remember_edits(out)
     mark(out)
     _tell(report)
     # Published too, so a site that stopped answering can be seen from outside.

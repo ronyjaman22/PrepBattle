@@ -78,6 +78,9 @@ async function send(method, path, { body, file, token, prefer } = {}) {
   if (path.includes("study_videos") && ["PGRST205", "42P01"].includes(data?.code)) {
     throw new ApiError("ডাটাবেসে ভিডিওর ব্যবস্থা এখনো বসেনি। Supabase-এর SQL Editor-এ 012_videos.sql একবার চালান।", response.status);
   }
+  if (path.includes("circular_edits") && ["PGRST205", "42P01"].includes(data?.code)) {
+    throw new ApiError("লুকানো আর বদলানোর ব্যবস্থা এখনো বসেনি। Supabase-এর SQL Editor-এ 016_circular_edits.sql একবার চালান।", response.status);
+  }
   if (path.includes("circular") && (["PGRST205", "42P01"].includes(data?.code) || data?.message === "Bucket not found") && !path.includes("own_circulars")) {
     throw new ApiError("ফাইল দেওয়ার ব্যবস্থা এখনো বসেনি। Supabase-এর SQL Editor-এ 015_circular_uploads.sql একবার চালান।", response.status);
   }
@@ -324,6 +327,13 @@ export const notes = {
   },
 };
 
+/** What is hidden or corrected in the circulars that come by themselves. */
+export const edits = {
+  all: () => all("circular_edits?select=id,hidden,edit,base,until&order=id"),
+  save: (rows) => merge("circular_edits?on_conflict=id", rows),
+  remove: (id) => changeOne("DELETE", `circular_edits?id=${eq(id)}&select=id`),
+};
+
 const dropNotice = (name) => signed("DELETE", `${FILES}/circular-uploads/${name}`);
 
 /** Notices given as files. The job on GitHub reads them, see autopilot_engine/uploads.py. */
@@ -351,6 +361,8 @@ export const uploads = {
   async remove(id) {
     const { files } = await changeOne("DELETE", `circular_uploads?id=${eq(id)}&select=id,files`);
     for (const name of files) await dropNotice(name).catch(() => {});
+    // A correction of it would keep it in the app.
+    await rest("DELETE", `circular_edits?id=${eq(`up_${id.replaceAll("-", "").slice(0, 12)}`)}`).catch(() => {});
   },
 };
 

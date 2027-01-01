@@ -594,7 +594,8 @@ def mark(out: Path) -> None:
             if notice.get("org") and not re.search("[\u0980-\u09ff]", item["org"]):
                 item["org"] = notice["org"]
     _save(path, feed)
-    ids = {item["id"] for item in feed["items"]}
+    # keep.json: those the owner gave a later last day, see uploads.py.
+    ids = {item["id"] for item in feed["items"]} | set(_load(folder / "keep.json").get("ids", []))
     for old in folder.iterdir() if folder.exists() else []:
         if old.is_dir() and old.name.startswith(("gov_", "off_", "up_")) and old.name not in ids:
             shutil.rmtree(old)

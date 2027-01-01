@@ -1,6 +1,7 @@
 // The admin page: what there is, adding more by Excel, and what students report.
 import * as api from "./api.js";
 import { confirmDelete, dialog, h, icon, toast } from "./dom.js";
+import * as edits from "./edits.js";
 import { rich } from "./math.js";
 import { pagePicture, smallPicture } from "./picture.js";
 import { isOver, livePages } from "./live.js";
@@ -24,7 +25,7 @@ const n = (count, unit) => `${bn(count)}${unit}`;
 
 // ------------------------------------------------------------- what is loaded
 
-const SOURCES = { uploads: api.uploads.all, questions: api.questions.all, circulars: api.circulars.all, written: api.written.all, live: api.live.all, notices: api.notices.all, reports: api.reports.open,
+const SOURCES = { feed: edits.inFeed, edits: api.edits.all, uploads: api.uploads.all, questions: api.questions.all, circulars: api.circulars.all, written: api.written.all, live: api.live.all, notices: api.notices.all, reports: api.reports.open,
   card: api.items("card").all, word: api.items("word").all, affair: api.items("affair").all, note: api.notes.all, video: api.videos.all };
 const FRESH = 2 * 60000;
 let loaded = {};
@@ -442,7 +443,7 @@ function uploadForm() {
       }
     },
   },
-  h("h2", {}, "PDF বা ছবি দিয়ে যোগ করুন"),
+  h("h3", {}, "PDF বা ছবি দিয়ে"),
   h("p.muted", {}, "টেলিটকে নেই এমন চাকরির মূল বিজ্ঞপ্তি দিন, যেমন ব্যাংকের। তিনটা AI একই কথা বললে তবেই অ্যাপে যাবে।"),
   h("label", {}, "মূল বিজ্ঞপ্তির PDF, অথবা সব পৃষ্ঠার ছবি", files),
   h("p.muted", {}, "সময় বাড়ানোর আলাদা নোটিশ থাকলে মূল বিজ্ঞপ্তির সাথে সেটাও একবারে বেছে নিন, আর নিচে নতুন শেষ তারিখ দিন।"),
@@ -522,11 +523,179 @@ async function missingPart(own, fill) {
   ];
 }
 
+// ------------------------------------- circulars that came by themselves
+
+let inApp = { text: "", shown: 8 };
+
+/** Hides or corrects one circular; [edit] is null when nothing is changed any more. */
+async function keepEdit(x, notice, edit, hidden) {
+  if (edit || hidden) await api.edits.save([edits.rowOf(x.from, notice ?? x.row?.base?.notice, edit, hidden)]);
+  else if (x.row) await api.edits.remove(x.from.id);
+  await refreshPage("edits");
+}
+
+/** Everything the app shows that came by itself, each to be corrected or hidden. */
+async function inAppPart() {
+  const [feed, rows] = await Promise.all([get("feed"), get("edits")]);
+  const all = edits.shown(feed, rows, today());
+  const folded = new Map(all.map((x) => [x, sheets.fold([x.now.org, ...x.now.posts.map((p) => p.name)].join(" "))]));
+  const list = h("div");
+
+  const card = (x) => {
+    const { now, row } = x;
+    const edit = h("button", { type: "button", onclick: () => busy(edit, () => editCircular(x)) }, icon("pen"), "বদলান");
+    const hide = h("button.plain", { type: "button", onclick: () => busy(hide, async () => {
+      await keepEdit(x, null, row?.edit ?? null, !row?.hidden);
+      toast(row?.hidden ? "ছাত্ররা আবার দেখতে পাবে।" : "লুকানো হয়েছে, ছাত্ররা আর দেখবে না।");
+    }) }, row?.hidden ? "আবার দেখান" : "লুকান");
+    const people = now.posts.reduce((sum, p) => sum + p.count, 0);
+    return h("article.card.saved.auto", {},
+      h("div", {}, h("h3", {}, now.org, row?.hidden ? h("span.tag.error", {}, "লুকানো") : "", row?.edit ? h("span.tag.update", {}, "আপনি বদলেছেন") : ""),
+        h("p.short", {}, now.posts.map((p) => (p.count ? `${p.name} (${n(p.count, " জন")})` : p.name)).join(", ")),
+        h("p.muted", {}, `${people ? `মোট ${n(people, " জন")}, ` : ""}শেষ ${dayBn(now.deadline)}`)),
+      h("div.actions", {}, edit, hide));
+  };
+  const draw = () => {
+    const wanted = sheets.fold(inApp.text);
+    // Those the owner touched stay on top, to be found again.
+    const found = all.filter((x) => folded.get(x).includes(wanted)).sort((a, b) => !!b.row - !!a.row);
+    list.replaceChildren(...found.slice(0, inApp.shown).map(card),
+      found.length > inApp.shown
+        ? h("button", { type: "button", onclick: () => ((inApp.shown += 20), draw()) }, icon("more"), `আরও ${n(found.length - inApp.shown, "টি")} দেখুন`)
+        : found.length ? "" : empty("এমন কোনো সার্কুলার নেই।"));
+  };
+  draw();
+  const hidden = all.filter((x) => x.row?.hidden).length;
+  return [
+    h("h2.first", {}, `অ্যাপে নিজে থেকে আসা: ${n(all.length - hidden, "টি")}`, hidden ? h("span.tag.error", {}, `${n(hidden, "টি")} লুকানো`) : ""),
+    h("p.muted", {}, "মেয়াদ বাড়লে বা কিছু ভুল পেলে এখান থেকেই বদলান। ছাত্ররা অ্যাপ খুললে নতুনটা পাবে।"),
+    h("div.filters", {}, h("label.search", {}, icon("search"), h("input", {
+      type: "search", placeholder: "প্রতিষ্ঠান বা পদ খুঁজুন", "aria-label": "প্রতিষ্ঠান বা পদ খুঁজুন", value: inApp.text,
+      oninput: (e) => ((inApp = { text: e.target.value, shown: 8 }), draw()),
+    }))),
+    list,
+  ];
+}
+
+/** The form for one circular. What was read from its notice can be corrected too. */
+async function editCircular(x) {
+  const notice = (await Promise.resolve(edits.noticeOf(x.from)).catch(() => null)) ?? x.row?.base?.notice ?? null;
+  const first = edits.startOf(x.from, notice, x.row?.edit);
+  return dialog("সার্কুলার বদলান", (close) => {
+    const field = (label, value, props = {}) => {
+      const { wide, ...rest } = props;
+      const input = h("input", { value: value ?? "", ...rest });
+      const before = input.value;
+      // Words nobody touched stay letter for letter, or they would count as changed.
+      return { input, label: h(wide ? "label.wide" : "label", {}, label, input), get text() { return input.value === before ? value ?? "" : input.value.normalize("NFC").replace(/\s+/g, " ").trim(); } };
+    };
+    const count = (label, value) => field(label, value === null || value === undefined ? "" : bn(value), { inputmode: "numeric" });
+    const org = field("প্রতিষ্ঠানের নাম", first.org, { wide: true, maxlength: 160 });
+    const deadline = field("আবেদনের শেষ তারিখ", first.deadline, { type: "date" });
+    const time = field("শেষ সময়", first.end_time, { type: "time" });
+    const start = field("আবেদন শুরু", first.published.slice(0, 10), { type: "date" });
+    const ageOn = field("বয়স গোনা হবে যে তারিখে", first.age_on, { type: "date" });
+    const apply = field("আবেদনের লিংক", first.apply_url, { type: "url", wide: true });
+    const site = field("প্রতিষ্ঠানের সাইট", first.website, { type: "url", wide: true });
+    const where = h("select", { onchange: () => (which.label.hidden = !["only", "except"].includes(where.value)) },
+      h("option", { value: "open" }, "সব জেলার প্রার্থী"), h("option", { value: "only" }, "শুধু এই জেলাগুলোর"),
+      h("option", { value: "except" }, "এই জেলাগুলো বাদে সব"), h("option", { value: "look" }, "মূল বিজ্ঞপ্তিতে দেখতে বলবে"));
+    where.value = first.districts !== "listed" ? first.districts : first.only?.length ? "only" : "except";
+    const which = field("জেলার নাম, কমা দিয়ে", [...(first.only ?? []), ...(first.except ?? [])].join(", "), { wide: true });
+    which.label.hidden = first.districts !== "listed";
+
+    const posts = h("div.posts");
+    const rows = new Set();
+    const addPost = (p, open = false) => {
+      const name = field("পদের নাম", p.name, { wide: true });
+      const people = count("কতজন, জানা না থাকলে ফাঁকা", p.count || null);
+      const [grade, fee] = [count("গ্রেড", p.grade), count("ফি, মোট টাকা", p.fee)];
+      const [low, high] = [count("বেতন শুরু", p.scale?.[0]), count("বেতন শেষ", p.scale?.[1])];
+      const [young, old] = [count("বয়স কমপক্ষে", p.age?.[0]), count("বয়স সর্বোচ্চ", p.age?.[1])];
+      const needs = h("textarea", { rows: 3, value: (p.needs ?? []).join("\n") });
+      const title = h("summary", {}, p.name || "নতুন পদ");
+      name.input.addEventListener("input", () => (title.textContent = name.text || "নতুন পদ"));
+      const row = { p, name, people, grade, fee, low, high, young, old, needs, asked: needs.value };
+      const box = h("details.post", { open }, title, h("div.fields", {}, name.label, people.label,
+        notice && [grade.label, low.label, high.label, young.label, old.label, fee.label, h("label.wide", {}, "যোগ্যতা, এক লাইনে একটা", needs)],
+        h("button.plain", { type: "button", onclick: () => (rows.delete(row), box.remove()) }, icon("trash"), "পদটা বাদ দিন")));
+      row.box = box;
+      rows.add(row);
+      posts.append(box);
+      return name.input;
+    };
+    first.posts.forEach((p) => addPost(p, first.posts.length === 1));
+
+    const wrong = h("p.error", { role: "alert" });
+    /** What is in the form, or in words what is wrong with it. */
+    const filled = () => {
+      const link = (f) => f.text === "" || /^https?:\/\/[^\s"<>]+\.[^\s"<>]+$/.test(f.text);
+      if (org.text.length < 3) return "প্রতিষ্ঠানের নাম লিখুন।";
+      if (!deadline.input.value || deadline.input.value < today()) return "শেষ তারিখ আজ বা তার পরের দিন। সরাতে চাইলে \"লুকান\" চাপুন।";
+      if (start.input.value > deadline.input.value) return "আবেদন শুরুর তারিখ শেষ তারিখের পরে হয়ে গেছে।";
+      if (!link(apply) || !link(site)) return "লিংক https:// দিয়ে শুরু করে পুরোটা দিন।";
+      if (!rows.size) return "অন্তত একটা পদ রাখুন।";
+      const told = [...(first.only ?? []), ...(first.except ?? [])];
+      const names = which.text === told.join(", ") ? told : which.text.split(/[,،;]/).map((w) => w.trim()).filter(Boolean);
+      const listed = ["only", "except"].includes(where.value);
+      if (notice && listed && !names.length) return "জেলার নাম লিখুন।";
+      const list = [];
+      for (const r of rows) {
+        const bad = (why) => ((r.box.open = true), `${r.name.text || "নতুন পদ"}: ${why}`);
+        const v = Object.fromEntries(["people", "grade", "fee", "low", "high", "young", "old"].map((k) => [k, edits.number(r[k].input.value)]));
+        if (!r.name.text) return bad("পদের নাম লিখুন।");
+        if (Object.values(v).some(Number.isNaN)) return bad("সংখ্যার ঘরে শুধু সংখ্যা দিন।");
+        if (v.grade !== null && (v.grade < 1 || v.grade > 20)) return bad("গ্রেড ১ থেকে ২০।");
+        if ((v.low === null) !== (v.high === null) || (v.low !== null && v.low >= v.high)) return bad("বেতনের শুরু আর শেষ দুটোই দিন, শেষেরটা বড়।");
+        if ((v.young === null) !== (v.old === null) || (v.young !== null && v.young >= v.old)) return bad("বয়সের দুটো ঘরই দিন, সর্বোচ্চটা বড়।");
+        const asked = r.needs.value === r.asked ? r.p.needs ?? [] : r.needs.value.normalize("NFC").split("\n").map((t) => t.trim()).filter(Boolean);
+        list.push({ ...(r.p.was && { was: r.p.was }), name: r.name.text, count: v.people ?? 0, grade: v.grade ?? undefined, fee: v.fee ?? undefined,
+          scale: v.low === null ? undefined : [v.low, v.high], age: v.young === null ? undefined : [v.young, v.old], needs: asked.length || r.p.needs ? asked : undefined });
+      }
+      // A start with an hour in it is the same day as without.
+      const published = start.input.value === first.published.slice(0, 10) ? first.published : start.input.value;
+      return { org: org.text, deadline: deadline.input.value, published, apply_url: apply.text, website: site.text, end_time: time.input.value, age_on: ageOn.input.value,
+        districts: listed ? "listed" : where.value, only: where.value === "only" ? names : [], except: where.value === "except" ? names : [], posts: list };
+    };
+    const save = h("button.main", { type: "submit" }, "সেভ করুন");
+    const keep = async (button, edit, said) => {
+      button.disabled = true;
+      try {
+        await keepEdit(x, notice, edit, x.row?.hidden ?? false);
+        close(true);
+        toast(said);
+      } catch (error) {
+        wrong.textContent = error.message;
+        button.disabled = false;
+      }
+    };
+    const back = x.row?.edit && h("button.plain", { type: "button", onclick: () => keep(back, null, "আগের মতো করা হয়েছে।") }, icon("refresh"), "আগের মতো করুন");
+    return [h("form", {
+      novalidate: true,
+      onsubmit: (e) => {
+        e.preventDefault();
+        const form = filled();
+        wrong.textContent = typeof form === "string" ? form : "";
+        if (wrong.textContent) return;
+        keep(save, edits.editOf(x.from, notice, form), x.row?.hidden ? "সেভ হয়েছে, তবে সার্কুলারটা এখনো লুকানো।" : "সেভ হয়েছে। ছাত্ররা অ্যাপ খুললে নতুনটা পাবে।");
+      },
+    },
+    h("div.fields", {}, org.label, deadline.label, notice && time.label, start.label, notice && ageOn.label, apply.label, site.label,
+      notice && [h("label.wide", {}, "কারা আবেদন করতে পারবেন", where), which.label]),
+    h("fieldset", {}, h("legend", {}, `পদ, ${n(first.posts.length, "টি")}`), posts,
+      h("button", { type: "button", onclick: () => addPost({ name: "" }, true).focus() }, icon("plus"), "পদ যোগ করুন")),
+    notice ? "" : h("p.muted", {}, "এটার বিস্তারিত বিজ্ঞপ্তি এখনো পড়া হয়নি, তাই বেতন আর বয়সের ঘর নেই।"),
+    wrong,
+    h("div.actions", {}, back, h("button", { type: "button", onclick: () => close(false) }, "বাতিল"), save))];
+  });
+}
+
 async function circularsPage() {
   const all = await get("circulars");
   const { form, fill } = uploadForm();
   // Without its table the rest of the page still works, and the form says what is wanting.
   const given = await uploadsPart().catch((e) => [problem(e)]);
+  const inside = await inAppPart().catch((e) => [h("h2.first", {}, "অ্যাপে নিজে থেকে আসা"), problem(e instanceof TypeError || /^HTTP/.test(e.message) ? new api.ApiError("তালিকাটা এখন আনা যায়নি। পরে আবার দেখুন।") : e)]);
   const card = (c) => savedCard("circulars", c.org, [
     h("p", {}, c.posts.map((p) => (p.count ? `${p.name} (${n(p.count, " জন")})` : p.name)).join(", ")),
     h("p.muted", {}, `আবেদনের শেষ তারিখ ${dayBn(c.deadline)}`),
@@ -534,6 +703,8 @@ async function circularsPage() {
   const [running, over] = [all.filter((c) => c.deadline >= today()), all.filter((c) => c.deadline < today())];
   return [
     pageHead("সার্কুলার", "টেলিটক আর সরকারি অফিসের সাইটেরগুলো নিজে থেকেই আসে।", addButton("circulars")),
+    ...inside,
+    h("h2", {}, "নতুন সার্কুলার দিন"),
     form,
     ...given,
     running.length ? h("h2", {}, "এক্সেল দিয়ে যোগ করা") : "",

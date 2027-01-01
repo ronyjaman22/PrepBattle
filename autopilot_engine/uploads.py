@@ -31,11 +31,23 @@ TRIES = 2
 _FILE = re.compile(r"[0-9a-f-]{36}\.(?:pdf|jpg)")
 
 
-def fetch_rows() -> list[dict[str, Any]]:
-    req = urllib.request.Request(f"{BASE}/rest/v1/circular_uploads?select=id,org,deadline,files,created_at&order=created_at&limit=100",
-                                 headers={"apikey": PUBLIC_KEY})
+def _rows(query: str) -> list[dict[str, Any]]:
+    req = urllib.request.Request(f"{BASE}/rest/v1/{query}", headers={"apikey": PUBLIC_KEY})
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.loads(resp.read())
+
+
+def fetch_rows() -> list[dict[str, Any]]:
+    return _rows("circular_uploads?select=id,org,deadline,files,created_at&order=created_at&limit=100")
+
+
+def remember_edits(out: Path, rows: Callable[[str], list[dict[str, Any]]] = _rows) -> None:
+    """The pages of a circular stay as long as the owner's correction on the admin page (circular_edits) shows it."""
+    try:
+        found = rows("circular_edits?select=id&hidden=is.false&limit=1000")
+    except (OSError, ValueError):
+        return  # the last answer stays; 404 until 016_circular_edits.sql has been run
+    n._save(out / "notices" / "keep.json", {"ids": sorted(str(r["id"]) for r in found if isinstance(r, dict) and r.get("id"))})
 
 
 def valid(row: Any) -> bool:
