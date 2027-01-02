@@ -1,0 +1,90 @@
+{
+  "errors": [],
+  "circulars": 41,
+  "posts": 224,
+  "admissions": 15,
+  "dates": 82,
+  "admission_errors": [
+    "ruet: ValueError: no '^Date & Time$' on the page, which begins: One moment, please... | Please wait while your request is being verified...",
+    "cuet: ValueError: no sentence about the test date"
+  ],
+  "ran_at": "2027-01-02T11:26:49+00:00",
+  "paper": {
+    "ok": false,
+    "error": "Bangla edition too thin to publish: {'stories': 14, 'facts': 14, 'words': 0}. Cut: [\"story bn1r0-a1: copies a report's wording: পটুয়াখালীর বাউফল উপজেলার লোহালিয়া নদীর ওপর প্রস্তাবিত নবম বাংলাদেশ; copies a report's wording: বাউফল দুমকি দশমিনা ও গলাচিপা উপজেলার প্রায় 15 লাখ মানুষ সরাসরি\", \"story bn1r0-a2: copies a report's wording: শুক্রবার গোপালগঞ্জে আইনশৃঙ্খলা রক্ষাকারী বাহিনীর সঙ্গে কার্যক্রম নিষিদ্ধ আওয়ামী\", 'story bn1r0-a3: number not in the reports: 2029', \"story bn1r0-a4: copies a report's wording: কর অব্যাহতির কারণে সরকার যে পরিমাণ রাজস্ব হারায় তা; number not in the reports: 0.98\", 'story bn1r0-a6: not exam material', 'story bn1r0-a7: number not in the reports: 4', \"story bn1r0-a8: copies a report's wording: 2026 27 শিক্ষাবর্ষে প্রথম বর্ষ স্নাতক সম্মান শ্রেণির ভর্তি পরীক্ষার অনলাইন\", 'fact 1: story missing or incomplete', 'fact 2: story missing or incomplete', 'fact 3: story missing or incomplete', 'fact 4: story missing or incomplete', 'fact 6: story missing or incomplete', 'fact 7: story missing or incomplete', 'fact 8: story missing or incomplete', \"reviewer cut bn1r0-a5: Multiple inaccuracies against the reports: (1) r16 states UK Prime Minister Andy Burnham urged considering other paths instead of military strikes ('সামরিক হামলার বদলে অন্য সব পথ'), whereas the story wrongly states he advised considering 'other military options' ('অন্য সামরিক বিকল্প'). (2) r16 states only Hakeem Jeffries said Democrats would move to pass binding legislation to end the war, not Chuck Schumer. (3) r30 states Trump said attacks would continue to destroy military infrastructure and that striking 'Pickaxe Mountain' is very likely, not that operations will continue until Pickaxe Mountain is destroyed. (4) Neither r20 nor r30 states that the targeted Iranian island is located near the Strait of Hormuz, only that it was used to threaten ships in the Strait.\", 'story bn1r8-a1: number not in the reports: 200, 21, 29, 400, 650, 800', \"story bn1r8-a2: copies a report's wording: বার্ষিক কার্বন ডাই অক্সাইড নিঃসরণের 15 থেকে 25 শতাংশের সমপরিমাণ কার্বন; number not in the reports: 65.06\", \"story bn1r8-a3: copies a report's wording: রিয়েল টাইম এআই ভয়েস ডাবিং বা তাৎক্ষণিক কণ্ঠ অনুবাদ\", \"story bn1r8-a4: copies a report's wording: 2024 সালের নভেম্বরে আন্তর্জাতিক বিজ্ঞান সাময়িকী প্লস ওয়ান এ প্রকাশিত এক; copies a report's wording: দিন ও রাতের তাপমাত্রা স্বাভাবিকের চেয়ে বেশি থাকতে পারে; copies a report's wording: বিশ্বের উষ্ণতম নভেম্বর ওই মাসে বৈশ্বিক গড় তাপমাত্রা শিল্পায়ন পূর্ব; copies a report's wording: শূন্য দশমিক 3 ডিগ্রি সেলসিয়াস এবং গড় তাপমাত্রা শূন্য দশমিক 2 ডিগ্রি সেলসিয়াস; number not in the reports: 2020\", \"story bn1r8-a6: copies a report's wording: ডিসেম্বর শেখ হাসিনার দেশে ফেরার চেষ্টা এবং বেনাপোল পেট্রাপোল সীমান্ত; copies a report's wording: মতে আওয়ামী লীগবিরোধী অবস্থানে রাজনৈতিক দলগুলোর মধ্যে ঐক্য দেখা\", 'fact 1: story missing or incomplete', 'fact 2: story missing or incomplete', 'fact 3: story missing or incomplete', 'fact 4: story missing or incomplete', 'fact 5: story missing or incomplete', 'fact 6: story missing or incomplete', 'fact 8: story missing or incomplete', \"story bn1r-again0-bn1r0-a3: copies a report's wording: বাংলাদেশের মোট রপ্তানির মাত্র 12 শতাংশ যায় দক্ষিণ এশিয়া পূর্ব এশিয়া\", \"story bn1r-again0-bn1r0-a4: copies a report's wording: অনুযায়ী সম্ভাব্য ব্যক্তি আয়করের 93 শতাংশের বেশি আসার কথা সর্বোচ্চ; copies a report's wording: বাংলাদেশ পরিসংখ্যান ব্যুরোর সর্বশেষ পূর্ণাঙ্গ খানা আয় ও ব্যয়\", \"story bn1r-again0-bn1r0-a5: copies a report's wording: করা হয়েছে সেন্টকমের দাবি ইরানের বিপ্লবী গার্ড বাহিনী আইআরজিসি\", 'story bn1r-again0-bn1r0-a6: not exam material', \"story bn1r-again0-bn1r0-a7: copies a report's wording: মহান বিজয় দিবস যথাযোগ্য মর্যাদায় বিদ্যালয়ে উদ্ যাপন করতে\", 'fact 4: story missing or incomplete', 'fact 5: story missing or incomplete', 'fact 6: story missing or incomplete', 'fact 7: story missing or incomplete', 'fact 8: story missing or incomplete', 'fact 9: story missing or incomplete', 'fact",
+    "key": "accepted"
+  },
+  "notices": {
+    "new": [
+      "gov_b340fdbfd582",
+      "gov_30c9411ee31c",
+      "gov_e273cabbaa60",
+      "gov_d3c5ebc3df0a",
+      "gov_6b467d5e943e",
+      "gov_edf68b0c235c",
+      "gov_e5058bf78972"
+    ],
+    "left": 22,
+    "why": {
+      "gov_989ec66da61d": "the notice does not fit the list",
+      "gov_ee5b96ccd336": "the notice does not fit the list"
+    },
+    "with_notice": 21,
+    "uploads": {
+      "given": 0,
+      "new": [],
+      "why": {}
+    },
+    "others": {
+      "told": 68,
+      "missing": 26,
+      "with_file": 19
+    },
+    "offices": {
+      "new": [
+        "off_8714d735c765",
+        "off_7ba52c5bfd47",
+        "off_859759f35b2f"
+      ],
+      "why": {
+        "off_86e30ffd4420": "another last date: 2027-01-08",
+        "off_1247ad6e40c4": "another last date: 2027-01-10",
+        "off_2538bc6bff15": "HTTPError: HTTP Error 403: Forbidden",
+        "off_7b2658db3737": "the posts are not certain",
+        "off_545ca63f11b2": "the posts are not certain",
+        "off_9d9775759c1b": "RuntimeError: gemini-3.5-flash-lite: HTTP 503",
+        "off_914e328f64fe": "the office is not certain"
+      },
+      "waiting": [
+        "baccp.teletalk.com.bd: বাংলাদেশ সেনাবাহিনী বেসামরিক",
+        "bmet.gov.bd: কারিগরি প্রশিক্ষণ কেন্দ্র",
+        "www.ucb.com.bd: ইউনাইটেড কমার্শিয়াল ব্যাংক পিএলসি",
+        "jobs.bwdb.gov.bd: বাংলাদেশ পানি উন্নয়ন বোর্ড",
+        "www.sonalibank.com.bd: সোনালী ব্যাংক পিএলসি",
+        "niter.edu.bd: নিটার",
+        "jstu.ac.bd: জামালপুর বিজ্ঞান ও প্রযুক্তি বিশ্ববিদ্যালয়",
+        "ppa.gov.bd: পায়রা বন্দর কর্তৃপক্ষ",
+        "www.ruet.ac.bd: রাজশাহী প্রকৌশল ও প্রযুক্তি বিশ্ববিদ্যালয়",
+        "dlgdivcombsl.teletalk.com.bd: বিভাগীয় কমিশনারের কার্যালয় বরিশাল",
+        "csmanikganj.teletalk.com.bd: মানিকগঞ্জ সিভিল সার্জনের কার্যালয়",
+        "du.ac.bd: ঢাকা বিশ্ববিদ্যালয়",
+        "erecruitment.bb.org.bd: বাংলাদেশ ব্যাংক",
+        "join.army.mil.bd: বাংলাদেশ সেনাবাহিনী",
+        "nibf.teletalk.com.bd: ন্যাশনাল ইনস্টিটিউট অব বায়োটেকনোলজি",
+        "sainik.teletalk.com.bd: বাংলাদেশ সেনাবাহিনী সৈনিক পদে",
+        "www.aibasavar.edu.bd: এআইবিএ",
+        "bpi.gov.bd: Recruitment Notice of BPI-SICIP PROGRAM",
+        "explosives.gov.bd: বিস্ফোরক পরিদপ্তরে ০৭ ক্যাটাগরির ১৩ টি শূন্য পদের নিয়োগ বিজ্ঞপ্তি ২০২৬",
+        "mofa.gov.bd: Vacancy Announcement OIC Secretariat",
+        "sca.gov.bd: অনিয়মিত শ্রমিক নিয়োগ বিজ্ঞপ্তি",
+        "bbs.gov.bd: নিয়োগ বিজ্ঞপ্তি (১৭ ক্যাটাগরির ১৯৬ টি পদ)",
+        "hed.gov.bd: স্বাস্থ্য প্রকৌশল অধিদপ্তরের ১৩-২০ তম গ্রেডের নিয়োগ বিজ্ঞপ্তি।",
+        "apscl.gov.bd: ঢাকা ইলেকট্রিসিটি সাপ্লাই পিএলসি (ডেসকো) এর “ব্যবস্থাপনা পরিচালক” পদে নিয়োগ বিজ্ঞপ্তি (সং",
+        "nesco.gov.bd: ডেসকো‘র ব্যবস্থাপনা পরিচালক পদে নিয়োগের বিজ্ঞপ্তি (সংশোধিত)",
+        "bmdf.gov.bd: বিএমডিএফ-এর ব্যবস্থাপনা পরিচালক পদের নিয়োগ বিজ্ঞপ্তি।",
+        "nesco.gov.bd: নর্দান ইলেকট্রিসিটি সাপ্লাই পিএলসি এর নির্বাহী পরিচালক (ফিন্যান্স) পদে নিয়োগ বিজ্ঞপ্তি।"
+      ],
+      "shown": 12
+    }
+  }
+}

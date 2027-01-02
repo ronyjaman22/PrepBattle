@@ -1,0 +1,41 @@
+{
+  "date": "2027-01-01",
+  "bn": {
+    "stories": 17,
+    "facts": 21,
+    "words": 0
+  },
+  "en": {
+    "stories": 22,
+    "facts": 19,
+    "words": 29
+  },
+  "papers": {
+    "prothomalo": 28,
+    "bbcbangla": 4,
+    "tbs": 42,
+    "prothomaloen": 7,
+    "dailystar": 50,
+    "unnews": 4
+  },
+  "errors": [
+    "https://www.banglatribune.com/feed/foreign: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.banglatribune.com/feed/educations: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.banglatribune.com/feed/business: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.banglatribune.com/feed/national: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.banglatribune.com/feed/jobs: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.banglatribune.com/feed/sport: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.banglatribune.com/feed/tech-and-gadget: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.ittefaq.com.bd/feed/world-news: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.ittefaq.com.bd/feed/jobs: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.ittefaq.com.bd/feed/education: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.ittefaq.com.bd/feed/national: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.ittefaq.com.bd/feed/business: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.dhakatribune.com/feed/business: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.dhakatribune.com/feed/bangladesh: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.dhakatribune.com/feed/science-technology-environment: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.dhakatribune.com/feed/world: HTTPError: HTTP Error 403: Forbidden",
+    "https://www.dhakatribune.com/feed/sport: HTTPError: HTTP Error 403: Forbidden"
+  ],
+  "cut": 150
+}
